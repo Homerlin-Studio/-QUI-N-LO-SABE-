@@ -184,7 +184,7 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'party', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'dance', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
@@ -638,7 +638,7 @@
     for (const p of statAlive()) {
       const idle = now - (S.lastMove[p.id] || now);
       if (idle > IDLE_WARN && !S.warned[p.id]) { S.warned[p.id] = true; if (p.cid) room.send(p.cid, { t: 'warn' }); }
-      if (idle > IDLE_OUT && statAlive().length > 1) {
+      if (idle > IDLE_OUT && (statAlive().length > 1 || soloTest())) {
         statOut([p.id], 'dejó de bailar');
         S.flash = { name: p.name, color: p.color, text: 'ha dejado de bailar', until: now + 2500 };
         A.sfx('wrong'); render(); sync();

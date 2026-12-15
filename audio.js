@@ -113,6 +113,47 @@
         tickTock(t, i === 0);
       }
     },
+    // Las estatuas: canción bailable propia (124 bpm, La menor, Am–F–C–G) con instrumentos reales
+    // de FluidR3 (MIT). Estructura de 20 compases: groove, estribillo con flauta y parón con redoble.
+    dance: {
+      bpm: 124,
+      chords: [[57, 60, 64], [57, 60, 65], [55, 60, 64], [55, 59, 62]],
+      roots: [33, 29, 36, 31],
+      hook: [
+        [[0, 76, 3], [3, 76, 3], [6, 74, 2], [8, 72, 2], [10, 74, 2], [12, 76, 4]],
+        [[0, 81, 3], [3, 79, 3], [6, 77, 2], [8, 76, 2], [10, 77, 2], [12, 81, 4]],
+        [[0, 79, 3], [3, 79, 3], [6, 76, 2], [8, 72, 2], [10, 74, 2], [12, 76, 4]],
+        [[0, 74, 3], [3, 74, 3], [6, 71, 2], [8, 67, 2], [10, 71, 2], [12, 74, 4]]
+      ],
+      play(s, t, d) {
+        const bar = Math.floor(s / 16) % 20, i = s % 16, c = bar % 4, ch = this.chords[c], root = this.roots[c];
+        const sec = bar < 8 ? 'A' : bar < 16 ? 'B' : 'C', B = danceBus || musicBus;
+        const P = (inst, m, dur, v, r) => samp(B, inst, m, t, dur, v, r);
+        // batería
+        if (sec !== 'C' || bar === 19) { if (i % 4 === 0) drum(B, 'kick', t, 0.95); }
+        if (sec === 'C' && bar < 19 && i === 0) drum(B, 'kick', t, 0.7);
+        if (i % 4 === 2) drum(B, 'ohat', t, sec === 'A' ? 0.28 : 0.34, 0.12);
+        drum(B, 'shaker', t, i % 2 ? 0.16 : 0.1);
+        if (sec !== 'A' && (i === 4 || i === 12)) drum(B, 'clap', t, 0.55);
+        if (sec === 'A' && bar >= 4 && (i === 4 || i === 12)) drum(B, 'snare', t, 0.35);
+        if (sec === 'B' && (i === 4 || i === 12)) drum(B, 'tamb', t, 0.3);
+        if ((bar === 8 || bar === 0) && i === 0) drum(B, 'crash', t, 0.4, 1.5);
+        if (bar === 19 && i >= 8) drum(B, 'snare', t, 0.2 + (i - 8) * 0.06);
+        if (bar === 7 && i >= 12) drum(B, 'snare', t, 0.3);
+        // bajo saltarín (en el parón, solo notas largas)
+        if (sec !== 'C') { const bp = { 0: 0, 3: 0, 6: 12, 8: 0, 11: 0, 14: 12 }; if (bp[i] != null) P('bass', root + bp[i], d * 1.6, 0.75, 0.08); }
+        else if (i === 0) P('bass', root, d * 15, 0.6, 0.3);
+        // piano de house: acordes a contratiempo
+        const stab = sec === 'C' ? [0, 6, 10] : sec === 'A' ? [2, 6, 10, 14] : [2, 6, 7, 10, 14];
+        if (stab.includes(i)) ch.forEach((m) => P('piano', m + 12, d * 1.3, sec === 'C' ? 0.32 : 0.26, 0.12));
+        // cuerdas de fondo en el estribillo y el parón
+        if (sec !== 'A' && i === 0) ch.forEach((m) => P('strings', m, d * 15.5, 0.12, 0.4));
+        // gancho de flauta en el estribillo; en el parón, una octava abajo y suave
+        if (sec !== 'A') this.hook[c].forEach((n) => { if (n[0] === i) P('flute', n[1] - (sec === 'C' ? 12 : 0), d * n[2] * 0.95, sec === 'C' ? 0.4 : 0.5, 0.1); });
+        // guitarra rasgueada a semicorcheas en la segunda mitad de A
+        if (sec === 'A' && bar >= 4 && i % 2 === 1) P('guitar', ch[(i >> 1) % 3], d * 0.6, 0.16, 0.05);
+      }
+    },
     // Marcador y final: celebración.
     party: {
       bpm: 126,
@@ -128,6 +169,7 @@
     }
   };
 
+  let danceStep = 0, danceBus = null;
   function scheduler() {
     if (!track) return;
     const d = 60 / track.bpm / 4;
@@ -135,13 +177,17 @@
       try { track.play(step, nextTime, d); } catch (e) {}
       step++; nextTime += d;
     }
+    if (track === TRACKS.dance) danceStep = step;
   }
 
   function music(name) {
     if (!init()) return;
     const t = TRACKS[name] || null;
     if (t === track) return;
-    track = t; step = 0; nextTime = ctx.currentTime + 0.08;
+    // La canción de las estatuas se corta en seco y, al volver, sigue por donde iba.
+    if (danceBus) { const b = danceBus; b.gain.setValueAtTime(0, ctx.currentTime); setTimeout(() => { try { b.disconnect(); } catch (e) {} }, 300); danceBus = null; }
+    if (t === TRACKS.dance) { danceBus = ctx.createGain(); danceBus.gain.value = 1; danceBus.connect(musicBus); }
+    track = t; step = t === TRACKS.dance ? danceStep : 0; nextTime = ctx.currentTime + 0.08;
     clearInterval(timer);
     if (track) timer = setInterval(scheduler, 25);
   }
