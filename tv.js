@@ -103,6 +103,7 @@
   const byCid = (cid) => G.players.find((p) => p.cid === cid);
   const byId = (id) => G.players.find((p) => p.id === id);
   const online = () => G.players.filter((p) => p.online);
+  const soloTest = () => G.test && online().filter((p) => !p.bot).length < 2;
   const host = () => online()[0] || null;
   const mini = (p) => p && { id: p.id, name: p.name, color: p.color };
 
@@ -240,7 +241,7 @@
 
   // ---------- Partida ----------
   function startGame() {
-    G.players = G.players.filter((p) => p.online);
+    G.players = G.players.filter((p) => p.online && !p.bot);
     if (!G.players.length) return;
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
@@ -251,27 +252,30 @@
   function toLobby() {
     G.paused = false; G.cur = null; G.round = 0; G.duel = null; G.board = null; G.ladder = null; G.kara = null; G.buzz = null;
     A.karaokeStop();
-    G.players = G.players.filter((p) => p.online);
+    G.players = G.players.filter((p) => p.online && !p.bot);
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     setPhase('lobby');
   }
 
   function startRound(r) {
     G.round = r; G.qIndex = 0; G.cur = null;
-    const need2 = (r === 3 || r === 7 || r === 8 || r === 10) && online().length < 2;
-    if (need2 && G.test) { G.testMsg = 'Este reto necesita al menos 2 jugadores.'; return toLobby(); }
-    G.testMsg = '';
-    if ((r === 3 || r === 8) && online().length < 2) return startRound(after(r));
+    // En el modo pruebas se puede jugar solo: el duelo trae un robot rival y el resto sigue hasta el final.
+    G.players = G.players.filter((p) => !p.bot);
+    if (G.test && r === 3 && online().length < 2 && online().length) {
+      const me = online()[0];
+      G.players.push({ id: 'bot', bot: true, cid: null, name: 'Robot', color: me.color === '#9be15d' ? '#5b8cff' : '#9be15d', level: me.level, score: 0, online: true, answer: null, answerAt: 0, vote: null, last: null });
+    }
+    if (!G.test && (r === 3 || r === 8) && online().length < 2) return startRound(after(r));
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
     if (r === 5) setupLadder();
-    if (r === 7 && online().length < 2) return startRound(after(r));
+    if (!G.test && r === 7 && online().length < 2) return startRound(after(r));
     if (r === 8 || r === 9) G.sense = { kind: r, ready: {} };
     if (r === 8) G.stat = null;
     if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
-    if (r === 10 && online().length < 2) return startRound(after(r));
+    if (!G.test && r === 10 && online().length < 2) return startRound(after(r));
     G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
     setPhase('intro', G.howOn && ROUNDS[r].how ? 11000 : 5000, roundStep);
   }
@@ -331,6 +335,11 @@
     }
     G.cur.start = now; lastTick = 0;
     setPhase('question', max + 300, endQuestion);
+    // El robot de pruebas responde solo: acierta más o menos 6 de cada 10.
+    G.players.filter((p) => p.bot && levelFor(p)).forEach((b) => setTimeout(() => {
+      const L = G.cur && G.cur.levels[levelFor(b)]; if (!L) return;
+      answer(b, Math.random() < 0.6 ? L.correct : Math.floor(Math.random() * L.options.length));
+    }, 2500 + Math.random() * 6000));
   }
 
   function levelFor(p) { return G.cur && G.cur.parts.includes(p.id) && G.cur.levels[p.level] ? p.level : null; }
@@ -401,7 +410,7 @@
     const D = G.duel;
     if (D.n >= D.total || online().length < 2) return roundEnd();
     const on = online().sort((a, b) => a.score - b.score);
-    const ch = on.find((p) => !D.done.includes(p.id)) || on[0];
+    const ch = on.find((p) => !p.bot && !D.done.includes(p.id)) || on.find((p) => !p.bot) || on[0];
     let cats = shuffle(deck.catsWith(3)).slice(0, 3);
     if (cats.length < 3) cats = cats.concat(shuffle(ALL_CATS.filter((c) => !cats.includes(c)))).slice(0, 3);
     Object.assign(D, { challenger: ch.id, rival: null, cat: null, cats, q: 0, bets: {}, stats: {}, winner: null });
@@ -528,7 +537,7 @@
   function buzzNext() {
     const Z = G.buzz;
     Z.alive = aliveP().map((p) => p.id);
-    if (Z.alive.length <= 1 || Z.q >= 15) return buzzEnd();
+    if (Z.alive.length <= (soloTest() ? 0 : 1) || Z.q >= 15) return buzzEnd();
     Z.q++; G.qIndex = Z.q;
     prepare(deck.take(), Z.alive);
     buzzOpen();
@@ -600,7 +609,7 @@
   function statDance() {
     const S = G.stat;
     S.alive = statAlive().map((p) => p.id);
-    if (S.alive.length <= 1 || S.stop >= 8) return statEnd();
+    if (S.alive.length <= (soloTest() ? 0 : 1) || S.stop >= 8) return statEnd();
     const now = Date.now();
     S.alive.forEach((id) => { S.lastMove[id] = now; S.warned[id] = false; });
     S.pend = [];
@@ -639,7 +648,7 @@
   function statJudge() {
     const S = G.stat;
     let moved = S.pend.filter((id) => S.alive.includes(id));
-    if (moved.length && moved.length >= S.alive.length) { S.lastAllMoved = true; moved = []; } else S.lastAllMoved = false;
+    if (moved.length && moved.length >= S.alive.length && !soloTest()) { S.lastAllMoved = true; moved = []; } else S.lastAllMoved = false;
     statOut(moved, 'se movió');
     S.lastMoved = moved;
     setPhase('statResult', 3000, statDance);

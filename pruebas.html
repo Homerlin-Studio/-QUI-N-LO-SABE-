@@ -38,7 +38,7 @@
     ['Pruebas físicas', [8, 9]],
     ['Retos de voz', [10, 11, 12, 13]]
   ];
-  var TWO = { 3: 1, 7: 1, 8: 1, 10: 1 };
+  var TWO = { 3: 'Solo: contra un robot', 7: 'Se puede probar solo', 8: 'Se puede probar solo', 10: 'Solo: haces de tarareador' };
   var R = QLS.ROUNDS, h = '';
   GROUPS.forEach(function (g) {
     h += '<h2>' + g[0] + '</h2><div class="grid">';
@@ -46,7 +46,7 @@
       var r = R[n], ico = r.how ? r.how[0][0] : '🎮';
       h += '<a class="card" href="./?tv=1&reto=' + n + '"><span class="ico">' + ico + '</span><span><div class="nm">' + QLS.esc(r.name) + '</div>' +
         '<div class="rl">' + (r.how ? r.how.map(function (s) { return QLS.esc(s[1]); }).join(' · ') : '') + '</div>' +
-        (TWO[n] ? '<span class="tag">Mínimo 2 jugadores</span>' : '') + '</span></a>';
+        (TWO[n] ? '<span class="tag">' + TWO[n] + '</span>' : '') + '</span></a>';
     });
     h += '</div>';
   });
