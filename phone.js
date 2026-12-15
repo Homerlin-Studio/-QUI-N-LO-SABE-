@@ -171,7 +171,7 @@
     const now = Date.now();
     if (S && S.phase === 'ascPlay' && !S.paused && now >= asc.t0 && !asc.done) {
       const RX = 0.12, RY = 0.05, WT = 0.08, V = 0.6;
-      if (asc.target != null) asc.y += (asc.target - asc.y) * Math.min(1, dt * 7); else asc.y -= 0.3 * dt;
+      if (asc.target != null) asc.y += (asc.target - asc.y) * Math.min(1, dt * 7); // en silencio la bola se queda a la misma altura
       asc.y = Math.max(0, Math.min(1, asc.y));
       const w = asc.walls.find((q) => q.x + WT > asc.x - RX);
       let nx = asc.x + V * dt; asc.b = false;
@@ -584,7 +584,7 @@
       const Q = S.asc || {};
       if (!Q.playing) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
       else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
-      else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: cae</p></section>'; }
+      else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: se queda quieta</p></section>'; }
       else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
     } else if (ph === 'ladder') {
       body = '<section class="block center"><div class="kicker">La final</div><h2 class="huge">Peldaño ' + me.step + ' de 10</h2>' +
