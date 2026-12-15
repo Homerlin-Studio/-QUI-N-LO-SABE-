@@ -505,3 +505,8 @@ html.phone #acv{width:min(94vw,64vh);height:auto;border-radius:22px}
 .nota-bars.solo .nbar{font-size:54px}
 .nota-bars.solo .nbar .track{height:90px}
 .scores.pulso-res{top:150px}
+/* Modo pruebas */
+.test-banner{margin:40px 0 26px;padding:22px 34px;border-radius:28px;background:rgba(255,210,63,.1);border:4px dashed var(--gold);display:inline-flex;flex-direction:column;gap:6px;max-width:900px}
+.test-banner small{font-size:30px;font-weight:900;text-transform:uppercase;letter-spacing:3px;color:var(--gold)}
+.test-banner b{font-family:var(--disp);font-weight:400;font-size:76px;line-height:1}
+.test-banner em{font-style:normal;font-size:32px;font-weight:800;color:var(--coral)}

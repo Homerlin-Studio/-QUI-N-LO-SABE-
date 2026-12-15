@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Pruebas · ¿Quién lo sabe?</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#070b1e;--ink:#f7f5ff;--muted:#aab0d6;--coral:#ff4d5e;--gold:#ffd23f;--disp:'Lilita One','Arial Rounded MT Bold',sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#1b2466,var(--bg) 60%);color:var(--ink);font-family:Nunito,system-ui,sans-serif;padding:40px 5vw 60px}
+  h1{font-family:var(--disp);font-weight:400;color:var(--gold);font-size:clamp(40px,6vw,80px);margin:0;text-shadow:0 5px 0 #c81d47}
+  .sub{color:var(--muted);font-size:20px;font-weight:700;margin:10px 0 30px;max-width:900px}
+  h2{font-size:22px;text-transform:uppercase;letter-spacing:3px;color:var(--gold);margin:34px 0 14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+  a.card{display:flex;gap:16px;align-items:flex-start;text-decoration:none;color:inherit;padding:20px;border-radius:22px;background:rgba(255,255,255,.07);border:3px solid rgba(255,255,255,.12);transition:transform .15s,border-color .15s,background .15s}
+  a.card:hover,a.card:focus{transform:translateY(-4px);border-color:var(--gold);background:rgba(255,210,63,.1);outline:none}
+  .ico{font-size:44px;line-height:1}
+  .nm{font-family:var(--disp);font-size:30px;line-height:1.05}
+  .rl{color:var(--muted);font-size:15px;font-weight:700;margin-top:6px}
+  .tag{display:inline-block;margin-top:8px;font-size:13px;font-weight:900;padding:3px 10px;border-radius:99px;background:var(--coral)}
+  footer{margin-top:40px;color:var(--muted);font-weight:700}
+  footer a{color:var(--gold)}
+</style>
+</head>
+<body>
+<h1>Página de pruebas</h1>
+<p class="sub">Elige un reto: la tele abre una sala solo con ese reto. Los móviles se unen con el QR como siempre y, al acabar, se vuelve a la sala para repetirlo o cambiar de reto.</p>
+<div id="list"></div>
+<footer><a href="./">Volver al concurso completo</a></footer>
+<script src="common.js"></script>
+<script>
+  // Orden de la partida completa, agrupado por tipo de reto.
+  var GROUPS = [
+    ['Preguntas', [1, 2, 3, 4, 7, 5]],
+    ['Pruebas físicas', [8, 9]],
+    ['Retos de voz', [10, 11, 12, 13]]
+  ];
+  var TWO = { 3: 1, 7: 1, 8: 1, 10: 1 };
+  var R = QLS.ROUNDS, h = '';
+  GROUPS.forEach(function (g) {
+    h += '<h2>' + g[0] + '</h2><div class="grid">';
+    g[1].forEach(function (n) {
+      var r = R[n], ico = r.how ? r.how[0][0] : '🎮';
+      h += '<a class="card" href="./?tv=1&reto=' + n + '"><span class="ico">' + ico + '</span><span><div class="nm">' + QLS.esc(r.name) + '</div>' +
+        '<div class="rl">' + (r.how ? r.how.map(function (s) { return QLS.esc(s[1]); }).join(' · ') : '') + '</div>' +
+        (TWO[n] ? '<span class="tag">Mínimo 2 jugadores</span>' : '') + '</span></a>';
+    });
+    h += '</div>';
+  });
+  document.getElementById('list').innerHTML = h;
+</script>
+</body>
+</html>

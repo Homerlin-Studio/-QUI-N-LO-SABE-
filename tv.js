@@ -26,7 +26,9 @@
   try { G.howOn = localStorage.getItem('qls-how') !== 'off'; } catch (e) {}
   // Orden de las rondas. karaOn = «Pruebas físicas y de voz» (eco, estatuas, nota, pulso y ascensor).
   // Tararéalo no necesita micrófono ni sensores: va siempre.
-  const order = () => G.karaOn ? [1, 10, 2, 11, 3, 8, 12, 4, 9, 13, 7, 5] : [1, 10, 2, 3, 4, 7, 5];
+  // Modo pruebas (?reto=N, desde pruebas.html): la partida es solo ese reto y al acabar vuelve a la sala.
+  G.test = (() => { const n = +new URLSearchParams(location.search).get('reto'); return ROUNDS[n] ? n : 0; })();
+  const order = () => G.test ? [G.test] : G.karaOn ? [1, 10, 2, 11, 3, 8, 12, 4, 9, 13, 7, 5] : [1, 10, 2, 3, 4, 7, 5];
   const after = (r) => { const o = order(); return o[o.indexOf(r) + 1] || 5; };
   const roundNo = () => Math.max(1, order().indexOf(G.round) + 1);
 
@@ -256,6 +258,9 @@
 
   function startRound(r) {
     G.round = r; G.qIndex = 0; G.cur = null;
+    const need2 = (r === 3 || r === 7 || r === 8 || r === 10) && online().length < 2;
+    if (need2 && G.test) { G.testMsg = 'Este reto necesita al menos 2 jugadores.'; return toLobby(); }
+    G.testMsg = '';
     if ((r === 3 || r === 8) && online().length < 2) return startRound(after(r));
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
@@ -289,6 +294,7 @@
   function roundEnd() {
     G.cur = null;
     if (G.round === 5) return finish();
+    if (G.test) return setPhase('scores', 8000, toLobby);
     const next = after(G.round);
     setPhase('scores', 8000, () => startRound(next));
   }
@@ -1293,9 +1299,10 @@
     if (ph === 'lobby') {
       const url = joinUrl(), n = online().length;
       h = '<div class="lobby"><section class="lobby-left"><h1 class="logo">¿Quién lo sabe?</h1>' +
-        '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>' +
-        '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>' +
-        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
+        (G.test ? '<div class="test-banner"><small>Modo pruebas</small><b>' + esc(ROUNDS[G.test].name) + '</b>' + (G.testMsg ? '<em>' + esc(G.testMsg) + '</em>' : '') + '</div>'
+          : '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>') +
+        (G.test ? '' : '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>') +
+        buttons([{ act: 'start', label: n ? (G.test ? 'Jugar el reto (' + n + ')' : 'Empezar partida (' + n + ')') : 'Esperando concursantes', primary: true, disabled: !n }].concat(G.test ? [{ act: 'tests', label: 'Cambiar de reto' }] : [{ act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }]).concat([ { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }])) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
@@ -1303,7 +1310,7 @@
     } else if (ph === 'intro') {
       const R = ROUNDS[G.round];
       const how = G.howOn && R.how;
-      h = '<div class="intro' + (how ? ' with-how' : '') + '"><div class="intro-n">Ronda ' + roundNo() + ' de ' + order().length + '</div><h1>' + R.name + '</h1>' +
+      h = '<div class="intro' + (how ? ' with-how' : '') + '"><div class="intro-n">' + (G.test ? 'Modo pruebas' : 'Ronda ' + roundNo() + ' de ' + order().length) + '</div><h1>' + R.name + '</h1>' +
         (how ? '<ol class="how">' + R.how.map((s, i) => '<li style="--d:' + (1.3 + i * 0.9) + 's"><b>' + (i + 1) + '</b><i>' + s[0] + '</i><span>' + esc(s[1]) + '</span></li>').join('') + '</ol>' : '') +
         '</div>' + atriles('intro');
     } else if (ph === 'vote') {
@@ -1672,6 +1679,7 @@
     if (a === 'start' || a === 'again') startGame();
     else if (a === 'full') { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || function () {}).call(d); }
     else if (a === 'music') { A.setMusicOn(!A.musicOn); render(); }
+    else if (a === 'tests') location.href = 'pruebas.html';
     else if (a === 'how') { G.howOn = !G.howOn; try { localStorage.setItem('qls-how', G.howOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a === 'kara') { G.karaOn = !G.karaOn; try { localStorage.setItem('qls-kara', G.karaOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a.startsWith('play:')) { unlockAudio(); ensayoPlay(a.slice(5)); }
