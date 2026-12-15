@@ -104,7 +104,11 @@
   const byId = (id) => G.players.find((p) => p.id === id);
   const online = () => G.players.filter((p) => p.online);
   const soloTest = () => G.test && online().filter((p) => !p.bot).length < 2;
-  const host = () => online()[0] || null;
+  const host = () => { const h = G.hostId && byId(G.hostId); return h && h.online ? h : online()[0] || null; };
+  const PIC_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+  const okPic = (x) => typeof x === 'string' && x.length < 60000 && PIC_RE.test(x) ? x : null;
+  // Avatar: el selfie del jugador o, si no tiene, su inicial sobre su color.
+  const avatar = (p, cls) => { const pic = (byId(p.id) || p).pic; return '<span class="ava' + (cls ? ' ' + cls : '') + '" style="--pc:' + p.color + '">' + (pic ? '<img src="' + pic + '" alt="">' : esc((p.name || '?').slice(0, 1).toUpperCase())) + '</span>'; };
   const mini = (p) => p && { id: p.id, name: p.name, color: p.color };
 
   function onMessage(cid, m) {
@@ -116,10 +120,11 @@
       let p = G.players.find((x) => x.id === m.id);
       if (p) {
         Object.assign(p, { cid, online: true, name, color });
+        if ('pic' in m) p.pic = okPic(m.pic);
         if (G.phase === 'lobby') p.level = level;
       } else {
         if (G.players.length >= 8) { room.send(cid, { t: 'full' }); return; }
-        p = { id: String(m.id || cid).slice(0, 40), cid, name, color, level, score: 0, online: true, answer: null, answerAt: 0, vote: null, last: null };
+        p = { id: String(m.id || cid).slice(0, 40), cid, name, color, level, pic: okPic(m.pic), score: 0, online: true, answer: null, answerAt: 0, vote: null, last: null };
         G.players.push(p);
         if (G.ladder && G.ladder[p.id] == null) G.ladder[p.id] = 0;
         A.sfx('join');
@@ -145,6 +150,7 @@
     else if (m.t === 'ascDone') ascDone(p, m);
     else if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
+    else if (m.t === 'pic') { p.pic = okPic(m.pic); render(); }
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
     else if (m.t === 'cmd' && p === host()) command(m.c);
     else if (m.t === 'duelPick' && G.phase === 'duelPick' && !G.paused && D && p.id === D.challenger) { G.onEnd = null; duelPicked(m.rival, m.cat); }
@@ -1192,9 +1198,9 @@
         const r = G.kara.results.find((x) => x.id === p.id);
         status = p.id === G.kara.singer ? '<b class="gold">Al micro</b>' : r ? '<b class="ok">+' + r.score + '</b>' : '<span>Espera turno</span>';
       }
-      const isHost = p === host() ? '<i class="crown">Anfitrión</i>' : '';
+      const isHost = p === host() ? '<i class="crown">👑 Anfitrión</i>' : '';
       const steps = G.ladder ? '<div class="mini-ladder">' + Array.from({ length: 10 }, (_, k) => '<i' + (k < (G.ladder[p.id] || 0) ? ' class="on"' : '') + '></i>').join('') + '</div>' : '';
-      return '<div class="atril' + (p.online ? '' : ' off') + (dim ? ' dim' : '') + '" style="--pc:' + p.color + '">' + isHost +
+      return '<div class="atril' + (p.online ? '' : ' off') + (dim ? ' dim' : '') + (mode === 'lobby' ? ' pick' : '') + '" style="--pc:' + p.color + '"' + (mode === 'lobby' ? ' data-act="host:' + esc(p.id) + '"' : '') + '>' + avatar(p) + isHost +
         '<div class="atril-name">' + esc(p.name) + '</div>' +
         (mode === 'lobby' ? '' : '<div class="atril-score">' + (G.ladder ? (G.ladder[p.id] || 0) + '<small>/10</small>' : p.score) + '</div>') + steps +
         '<div class="atril-status">' + status + '</div></div>';
@@ -1295,7 +1301,7 @@
   function rankList(title, rows, cell) {
     return topbar() + '<div class="scores pulso-res"><h1>' + title + '</h1><ol class="rank">' + rows.map((r, i) => {
       const p = byId(r.id) || { name: '?', color: '#fff' };
-      return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span>' + cell(r) + '</li>';
+      return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(p, 'sm') + esc(p.name) + '</span>' + cell(r) + '</li>';
     }).join('') + '</ol></div>';
   }
   function renderEco(ph) {
@@ -1350,7 +1356,7 @@
         (G.test ? '<div class="test-banner"><small>Modo pruebas</small><b>' + esc(ROUNDS[G.test].name) + '</b>' + (G.testMsg ? '<em>' + esc(G.testMsg) + '</em>' : '') + '</div>'
           : '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>') +
         (G.test ? '' : '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>') +
-        buttons([{ act: 'start', label: n ? (G.test ? 'Jugar el reto (' + n + ')' : 'Empezar partida (' + n + ')') : 'Esperando concursantes', primary: true, disabled: !n }].concat(G.test ? [{ act: 'tests', label: 'Cambiar de reto' }] : [{ act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }]).concat([ { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }])) +
+        buttons([{ act: 'start', label: n ? (G.test ? 'Jugar el reto (' + n + ')' : 'Empezar partida (' + n + ')') : 'Esperando concursantes', primary: true, disabled: !n }].concat(G.test ? [{ act: 'tests', label: 'Cambiar de reto' }] : [{ act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }]).concat([ { act: 'host', label: 'Anfitrión: ' + (host() ? esc(host().name) : '—'), disabled: n < 2 }, { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }])) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
@@ -1372,8 +1378,8 @@
         '<p>Elige en su móvil a qué rival desafía y en qué categoría.</p><div class="chips">' + D.cats.map((c) => '<span>' + esc(c) + '</span>').join('') + '</div>' + timerBar() + '</div>' + atriles('duelPick');
     } else if (ph === 'duelBet') {
       const a = byId(D.challenger), b = byId(D.rival);
-      h = topbar() + '<div class="versus"><div class="vs-card" style="--pc:' + a.color + '"><span>Retador</span><b>' + esc(a.name) + '</b></div>' +
-        '<div class="vs">VS</div><div class="vs-card" style="--pc:' + b.color + '"><span>Rival</span><b>' + esc(b.name) + '</b></div></div>' +
+      h = topbar() + '<div class="versus"><div class="vs-card" style="--pc:' + a.color + '">' + avatar(a, 'lg') + '<span>Retador</span><b>' + esc(a.name) + '</b></div>' +
+        '<div class="vs">VS</div><div class="vs-card" style="--pc:' + b.color + '">' + avatar(b, 'lg') + '<span>Rival</span><b>' + esc(b.name) + '</b></div></div>' +
         '<div class="center-low"><div class="cat-chip static">' + esc(D.cat) + '</div><p>' + (online().length > 2 ? 'El resto apuesta en su móvil: ¿quién ganará el duelo?' : 'Tres preguntas cara a cara.') + '</p>' + timerBar() + '</div>' + atriles('duelBet');
     } else if (ph === 'duelResult') {
       const a = byId(D.challenger), b = byId(D.rival), w = byId(D.winner);
@@ -1426,7 +1432,7 @@
       if (ph === 'pulsoResult') {
         const r = ps.map((p) => ({ p, r: P.scores[p.id] || { score: 0, pct: 0 } })).sort((a, b) => b.r.score - a.r.score);
         h = topbar() + '<div class="scores pulso-res"><h1>Pulso de cirujano</h1><ol class="rank">' + r.map((x, i) =>
-          '<li style="--pc:' + x.p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(x.p.name) + '</span><span class="track"><i style="width:' + Math.max(4, Math.round(100 * x.r.pct)) + '%"></i></span><span class="pts">+' + x.r.score + '</span></li>').join('') + '</ol></div>';
+          '<li style="--pc:' + x.p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(x.p, 'sm') + esc(x.p.name) + '</span><span class="track"><i style="width:' + Math.max(4, Math.round(100 * x.r.pct)) + '%"></i></span><span class="pts">+' + x.r.score + '</span></li>').join('') + '</ol></div>';
       } else {
         h = topbar() + '<div class="pulso-head">' + (ph === 'pulsoCal' ? 'Sujeta el móvil plano, como una bandeja… ¡ya casi!' : ph === 'pulsoEnd' ? '¡Tiempo!' : 'Mantén la bola en el centro') + '</div>' +
           (ph === 'pulsoPlay' ? '<div class="pulso-timer">' + timerBar() + '</div>' : '') +
@@ -1478,16 +1484,16 @@
       h = topbar() + '<div class="ladder"><div class="rungs">' + Array.from({ length: 10 }, (_, k) => '<div class="rung"><span>' + (10 - k) + '</span></div>').join('') + '</div>' +
         '<div class="climbers">' + ps.map((p) => {
           const s = G.ladder[p.id] || 0;
-          return '<div class="climber" style="--pc:' + p.color + ';--s:' + s + '"><div class="token">' + esc(p.name.slice(0, 1).toUpperCase()) + '</div><div class="cname">' + esc(p.name) + '</div></div>';
+          return '<div class="climber" style="--pc:' + p.color + ';--s:' + s + '"><div class="token">' + (p.pic ? '<img src="' + p.pic + '" alt="">' : esc(p.name.slice(0, 1).toUpperCase())) + '</div><div class="cname">' + esc(p.name) + '</div></div>';
         }).join('') + '</div><div class="goal">Meta</div></div>' +
         (G.qIndex === 0 ? '<div class="ladder-note">Salida según los puntos: el líder empieza en el peldaño 3.</div>' : '');
     } else if (ph === 'scores' || ph === 'final') {
       const r = ranking();
       const max = Math.max(1, ...r.map((p) => p.score));
       const champ = byId(G.champion);
-      const title = ph === 'final' && champ ? '<h1 class="winner">Gana <span style="color:' + champ.color + '">' + esc(champ.name) + '</span></h1>' : '<h1>Marcador tras la ronda ' + G.round + '</h1>';
+      const title = ph === 'final' && champ ? '<h1 class="winner">' + (champ.pic ? avatar(champ, 'champ') : '') + 'Gana <span style="color:' + champ.color + '">' + esc(champ.name) + '</span></h1>' : '<h1>Marcador tras la ronda ' + G.round + '</h1>';
       h = '<div class="scores">' + title + '<ol class="rank">' + r.map((p, i) =>
-        '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span>' +
+        '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(p, 'sm') + esc(p.name) + '</span>' +
         '<span class="track"><i style="width:' + Math.max(4, Math.round(100 * p.score / max)) + '%"></i></span><span class="pts">' + p.score + '</span></li>').join('') + '</ol>' +
         (ph === 'final' ? buttons([{ act: 'again', label: 'Otra partida', primary: true }, { act: 'end', label: 'Volver a la sala' }]) : '') + '</div>';
     }
@@ -1736,6 +1742,7 @@
     else if (a === 'full') { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || function () {}).call(d); }
     else if (a === 'music') { A.setMusicOn(!A.musicOn); render(); }
     else if (a === 'tests') location.href = 'pruebas.html';
+    else if (a === 'host' || a.startsWith('host:')) { pickHost(a === 'host' ? null : a.slice(5)); return; }
     else if (a === 'how') { G.howOn = !G.howOn; try { localStorage.setItem('qls-how', G.howOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a === 'kara') { G.karaOn = !G.karaOn; try { localStorage.setItem('qls-kara', G.karaOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a.startsWith('play:')) { unlockAudio(); ensayoPlay(a.slice(5)); }
@@ -1744,6 +1751,16 @@
     else if (a === 'resume') setPaused(false);
     else if (a === 'skip') { G.paused = false; endPhase(); }
     else if (a === 'end') toLobby();
+  }
+  // Elegir anfitrión en la sala: el botón pasa al siguiente jugador; tocar un atril lo elige directamente.
+  function pickHost(id) {
+    if (G.phase !== 'lobby') return;
+    const on = online().filter((p) => !p.bot);
+    if (!on.length) return;
+    let next = id && byId(id);
+    if (!next) { const i = on.indexOf(host()); next = on[(i + 1) % on.length]; }
+    if (!next || !next.online) return;
+    G.hostId = next.id; A.sfx('select'); render(); sync(); applyFocus();
   }
   // Teclas: flechas, OK/Enter, Atrás (Escape, Retroceso, Tizen 10009, webOS 461).
   const BACK = [27, 8, 10009, 461];

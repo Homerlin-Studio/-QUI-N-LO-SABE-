@@ -19,6 +19,45 @@
 
   function send(m) { net && net.send(m); }
 
+  // ---------- Selfie ----------
+  // Abre la cámara frontal (o la galería), recorta al centro y lo reduce a 160x160 en JPEG (~8 KB).
+  // La foto solo viaja del móvil a la tele de la partida; no se sube a ningún servidor.
+  // Un único <input> fuera de #app: así sobrevive a los repintados mientras la cámara está abierta.
+  
+  const picker = document.createElement('input');
+  picker.type = 'file'; picker.accept = 'image/*'; picker.setAttribute('capture', 'user'); picker.id = 'selfie'; picker.hidden = true;
+  document.body.appendChild(picker);
+  let onPic = null;
+  picker.onchange = () => {
+    const f = picker.files && picker.files[0]; picker.value = '';
+    if (f) shrinkPic(f).then((pic) => { profile.pic = pic; save(); if (onPic) onPic(pic); }).catch(() => {});
+  };
+  function shrinkPic(file) {
+    return new Promise((ok, ko) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const S = 160, c = document.createElement('canvas'); c.width = c.height = S;
+        const m = Math.min(img.naturalWidth, img.naturalHeight);
+        const x = c.getContext('2d');
+        x.drawImage(img, (img.naturalWidth - m) / 2, (img.naturalHeight - m) / 2.6, m, m, 0, 0, S, S);
+        URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); ko(); };
+      img.src = url;
+    });
+  }
+  function bindSelfie(after) {
+    app.querySelectorAll('[data-selfie]').forEach((b) => b.onclick = (e) => {
+      e.preventDefault();
+      if (b.dataset.selfie === 'off') { profile.pic = null; save(); after(); return; }
+      onPic = after; picker.click();
+    });
+  }
+  const picBadge = (color, name, cls) => '<div class="badge-big' + (cls ? ' ' + cls : '') + '" style="--pc:' + color + '">' +
+    (profile.pic ? '<img src="' + profile.pic + '" alt="">' : esc((name || '?').slice(0, 1).toUpperCase())) + '</div>';
+  const selfieBtns = () => '<div class="selfie-btns"><button type="button" class="ghost-btn" data-selfie="on">📸 ' + (profile.pic ? 'Repetir selfie' : 'Hazte un selfie') + '</button>' +
+    (profile.pic ? '<button type="button" class="ghost-btn" data-selfie="off">Quitar</button>' : '') + '</div>';
+
   // ---------- Micrófono del karaoke ----------
   // El tono se calcula aquí mismo; a la tele solo viajan la nota detectada y la puntuación.
   const P = window.QLSPitch;
@@ -321,7 +360,8 @@
 
   function screenJoin() {
     app.innerHTML = '<main class="ph-wrap"><h1 class="logo small">¿Quién lo sabe?</h1>' +
-      '<form id="f" class="card"><label for="n">Tu nombre</label>' +
+      '<form id="f" class="card"><label>Tu avatar</label><div class="selfie-row">' + picBadge(profile.color, profile.name, 'small') + selfieBtns() + '</div>' +
+      '<label for="n">Tu nombre</label>' +
       '<input id="n" maxlength="14" autocomplete="nickname" placeholder="Cómo te llamas" value="' + esc(profile.name || '') + '">' +
       '<label>Tu color</label><div class="swatches">' + COLORS.map((c) =>
         '<button type="button" class="sw' + (c === profile.color ? ' on' : '') + '" data-c="' + c + '" style="--pc:' + c + '" aria-label="Color"></button>').join('') + '</div>' +
@@ -331,6 +371,7 @@
       '<button class="big">Entrar al plató</button></form></main>';
     app.querySelectorAll('.sw').forEach((b) => b.onclick = () => { profile.color = b.dataset.c; app.querySelectorAll('.sw').forEach((x) => x.classList.toggle('on', x === b)); });
     app.querySelectorAll('.lv').forEach((b) => b.onclick = () => { profile.level = b.dataset.l; app.querySelectorAll('.lv').forEach((x) => x.classList.toggle('on', x === b)); });
+    bindSelfie(() => { const n = app.querySelector('#n').value.trim(); if (n) profile.name = n; save(); screenJoin(); });
     app.querySelector('#f').onsubmit = (e) => {
       e.preventDefault();
       const n = app.querySelector('#n').value.trim();
@@ -346,7 +387,7 @@
     if (net) net.close();
     net = QLSNet.joinRoom(code, {
       onStatus(s) { status = s; render(); },
-      onOpen() { send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level }); },
+      onOpen() { send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null }); },
       onMessage(m) {
         if (m.t === 'full') { status = 'full'; render(); return; }
         if (m.t === 'warn') { buzz([300, 100, 300]); const w = document.getElementById('warnbox'); if (w) w.classList.add('on'); return; }
@@ -403,7 +444,7 @@
     const ph = S.phase, me = S.me, D = S.duel, B = S.board;
 
     if (ph === 'lobby') {
-      body = '<section class="block center"><div class="badge-big" style="--pc:' + me.color + '">' + esc(me.name.slice(0, 1).toUpperCase()) + '</div>' +
+      body = '<section class="block center">' + picBadge(me.color, me.name) + selfieBtns() +
         '<h2>¡Estás dentro!</h2><p class="muted">Mira la tele: tu atril ya está encendido.</p>' +
         '<label>Nivel</label><div class="levels row">' + LEVEL_ORDER.map((l) =>
           '<button class="lv' + (l === me.level ? ' on' : '') + '" data-level="' + l + '" style="--lc:' + LEVELS[l].color + '"><b>' + LEVELS[l].name + '</b></button>').join('') + '</div>' +
@@ -636,6 +677,10 @@
     else if (d.bet) { if (betOn) { send({ t: 'bet', on: betOn, amt: betAmt }); buzz(30); } }
     else if (d.cell != null) { send({ t: 'cell', i: Number(d.cell) }); buzz(30); }
     else if (d.swap != null) { send({ t: 'swap', target: d.swap || null }); buzz(30); }
+    else if (d.selfie && joined) {
+      if (d.selfie === 'off') { profile.pic = null; save(); send({ t: 'pic', pic: null }); lastHtml = ''; render(); }
+      else { onPic = (pic) => { send({ t: 'pic', pic }); lastHtml = ''; render(); }; picker.click(); }
+    }
     else if (d.cmd) send({ t: 'cmd', c: d.cmd });
     else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
     else if (d.sense) { sensorsOn().then((ok) => send({ t: 'senseReady', ok })); }
