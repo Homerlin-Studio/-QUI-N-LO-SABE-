@@ -76,6 +76,84 @@
     }
     if (S.phase !== 'karaSing' && sing && sing.sent) sing = null;
   }
+  // ---------- Sensores de movimiento (estatuas y pulso de cirujano) ----------
+  let sensOn = false, motMax = 0, lastAcc = null, ori = { b: 0, g: 0 }, gotEvent = false;
+  function onMotion(e) {
+    gotEvent = true;
+    let v = 0;
+    const a = e.acceleration;
+    if (a && a.x != null) v = Math.hypot(a.x || 0, a.y || 0, a.z || 0);
+    else if (e.accelerationIncludingGravity) {
+      // Sin aceleración «limpia»: se quita la gravedad con un filtro paso alto.
+      const g = e.accelerationIncludingGravity;
+      if (lastAcc) { lastAcc.x = 0.9 * lastAcc.x + 0.1 * g.x; lastAcc.y = 0.9 * lastAcc.y + 0.1 * g.y; lastAcc.z = 0.9 * lastAcc.z + 0.1 * g.z; }
+      else lastAcc = { x: g.x, y: g.y, z: g.z };
+      v = Math.hypot(g.x - lastAcc.x, g.y - lastAcc.y, g.z - lastAcc.z);
+    }
+    if (v > motMax) motMax = v;
+  }
+  function onOrient(e) { gotEvent = true; if (e.beta != null) ori = { b: e.beta, g: e.gamma || 0 }; }
+  function sensorsOn() {
+    const asks = [];
+    try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) asks.push(DeviceMotionEvent.requestPermission()); } catch (e) {}
+    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) asks.push(DeviceOrientationEvent.requestPermission()); } catch (e) {}
+    return Promise.all(asks).then((r) => {
+      if (r.some((x) => x !== 'granted')) return false;
+      if (!sensOn) { addEventListener('devicemotion', onMotion); addEventListener('deviceorientation', onOrient); sensOn = true; }
+      return true;
+    }).catch(() => false);
+  }
+  // Movimiento: cada 0,1 s se manda a la tele el pico de aceleración.
+  setInterval(() => {
+    if (!S || !sensOn || !S.stat || !S.stat.alive || (S.phase !== 'statDance' && S.phase !== 'statFreeze')) { motMax = 0; return; }
+    send({ t: 'mot', v: Math.round(motMax * 100) / 100 }); motMax = 0;
+  }, 100);
+
+  // Pulso: la bola rueda según la inclinación del móvil.
+  let pul = null;
+  function pulsoLoop() {
+    requestAnimationFrame(pulsoLoop);
+    if (!pul) return;
+    const now = performance.now(), dt = Math.min(0.05, (now - pul.last) / 1000); pul.last = now;
+    if (!S || S.phase !== 'pulsoPlay' || S.paused) return;
+    const tx = Math.max(-1, Math.min(1, (ori.g - pul.g0) / 25)), ty = Math.max(-1, Math.min(1, (ori.b - pul.b0) / 25));
+    pul.vx += tx * 3 * dt; pul.vy += ty * 3 * dt;
+    const fr = Math.pow(0.2, dt); pul.vx *= fr; pul.vy *= fr; // rozamiento: pierde el 80 % de la velocidad por segundo
+    pul.x += pul.vx * dt; pul.y += pul.vy * dt;
+    const r = Math.hypot(pul.x, pul.y);
+    if (r > 1) { pul.x /= r; pul.y /= r; const d = pul.vx * pul.x + pul.vy * pul.y; pul.vx -= 1.6 * d * pul.x; pul.vy -= 1.6 * d * pul.y; }
+    const rr = Math.hypot(pul.x, pul.y), inside = rr <= 0.3;
+    pul.total += dt; pul.good += inside ? dt : rr <= 0.5 ? dt * 0.4 : 0;
+    pul.inside = inside;
+    if (now - pul.sent > 150) { pul.sent = now; send({ t: 'ball', x: Math.round(pul.x * 100) / 100, y: Math.round(pul.y * 100) / 100, in: inside }); }
+    const cv = document.getElementById('pcv');
+    if (cv) {
+      const x = cv.getContext('2d'), W = cv.width, c = W / 2;
+      x.clearRect(0, 0, W, W);
+      x.fillStyle = '#0a1034'; x.beginPath(); x.arc(c, c, c - 4, 0, 7); x.fill();
+      x.beginPath(); x.arc(c, c, (c - 4) * 0.3, 0, 7); x.fillStyle = inside ? 'rgba(125,255,154,.3)' : 'rgba(255,210,63,.12)'; x.fill();
+      x.lineWidth = 5; x.strokeStyle = inside ? '#7dff9a' : '#ffd23f'; x.stroke();
+      x.beginPath(); x.arc(c + pul.x * (c - 30), c + pul.y * (c - 30), 26, 0, 7); x.fillStyle = S.me.color; x.shadowColor = S.me.color; x.shadowBlur = 24; x.fill(); x.shadowBlur = 0;
+      const pc = document.getElementById('ppct'); if (pc) pc.textContent = Math.round(100 * pul.good / Math.max(0.1, pul.total)) + ' %';
+    }
+  }
+  requestAnimationFrame(pulsoLoop);
+  function pulsoState() {
+    const P = S.pulso;
+    if (S.phase === 'pulsoPlay' && P && P.playing && !pul) {
+      pul = { x: 0, y: 0, vx: 0, vy: 0, b0: ori.b, g0: ori.g, last: performance.now(), sent: 0, total: 0, good: 0, inside: true, end: Date.now() + P.remain, done: false };
+    }
+    if (pul && !pul.done && (S.phase !== 'pulsoPlay' || Date.now() >= pul.end - 100)) pulsoFinish();
+    if (S.phase === 'pulsoResult' || S.round !== 9) pul = S.phase === 'pulsoEnd' ? pul : null;
+  }
+  function pulsoFinish() {
+    if (!pul || pul.done) return;
+    pul.done = true;
+    const pct = pul.total ? pul.good / pul.total : 0;
+    send({ t: 'pulsoScore', score: Math.round(300 * pct), pct: Math.round(pct * 1000) / 1000 });
+  }
+  setInterval(() => { if (pul && !pul.done && Date.now() >= pul.end) pulsoFinish(); }, 200);
+
   let openAt = 0, openTimer = null;
   function buzzState() {
     const Z = S.bz;
@@ -136,6 +214,8 @@
       onOpen() { send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level }); },
       onMessage(m) {
         if (m.t === 'full') { status = 'full'; render(); return; }
+        if (m.t === 'warn') { buzz([300, 100, 300]); const w = document.getElementById('warnbox'); if (w) w.classList.add('on'); return; }
+        if (m.t === 'quake') { if (pul && !pul.done) { pul.vx += m.x; pul.vy += m.y; buzz(250); } return; }
         if (m.t !== 'state') return;
         const prev = S; S = m;
         if (!prev || prev.phase !== S.phase) { pickRival = null; betOn = null; }
@@ -148,6 +228,8 @@
         if (S.me) profile.level = S.me.level;
         karaState(prev);
         buzzState();
+        if (S.sense) { if (S.phase === 'sensePrep') deadlineFor(S.sense.remain, 20000); pulsoState(); if (S.phase === 'pulsoPlay' && S.pulso) deadlineFor(S.pulso.remain, 30000); }
+        if (S.phase === 'statFreeze' && (!prev || prev.phase !== 'statFreeze') && S.stat && S.stat.alive) buzz([200, 80, 200]);
         render();
       }
     });
@@ -252,6 +334,25 @@
       else body = wait(esc(B.chooser.name) + ' decide', 'Puede cambiar sus puntos con los de un rival.');
     } else if (ph === 'swapDone') {
       body = wait('Intercambio hecho', esc(S.swapInfo.a.name) + ' y ' + esc(S.swapInfo.b.name) + ' cambian sus puntos.');
+    } else if (ph === 'sensePrep') {
+      const r = S.sense.ready;
+      body = '<section class="block center"><div class="kicker">' + (S.sense.kind === 8 ? 'Las estatuas' : 'Pulso de cirujano') + '</div>' +
+        (r === 'ok' ? '<h2 class="huge">Sensor listo</h2><p>' + (S.sense.kind === 8 ? 'Sujeta bien el móvil: vas a bailar con él.' : 'Sujeta el móvil plano, como una bandeja.') + '</p>'
+          : '<h2 class="huge">Activa el sensor</h2>' + tbar + (r === 'no' ? '<p class="warn-t">No he podido usar el sensor de movimiento. Prueba otra vez.</p>' : '') +
+            '<button class="big go" data-sense="1">Activar sensor</button><p class="muted">Solo se usa el movimiento del móvil durante esta prueba.</p>') +
+        '<p class="muted">Agárralo con firmeza o con la correa: no lo sueltes.</p></section>';
+    } else if (ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
+      const St = S.stat || {};
+      if (ph === 'statWinner') body = wait((St.winners || []).some((w) => w.id === me.id) ? '¡Sigues en pie! +' + St.bonus : 'Fin de las estatuas', (St.winners || []).map((w) => esc(w.name)).join(', '));
+      else if (!St.alive) body = wait('Eliminado', St.why === 'sin sensor' ? 'Tu móvil no tiene sensor de movimiento disponible.' : St.why === 'dejó de bailar' ? 'Te quedaste quieto con música.' : 'Te moviste cuando se paró la música.');
+      else if (ph === 'statResult') body = wait('¡Sigues en pie!', (St.moved && St.moved.length ? 'Fuera: ' + St.moved.map(esc).join(', ') : 'Nadie se ha movido.'));
+      else { bare = true; body = '<section class="stat-ph ' + (ph === 'statDance' ? 'dance' : 'freeze') + '"><div class="stat-big">' + (ph === 'statDance' ? '¡Baila!' : '¡Quieto!') + '</div><div id="warnbox" class="warnbox">¡Muévete o quedas fuera!</div></section>'; }
+    } else if (ph === 'pulsoCal' || ph === 'pulsoPlay' || ph === 'pulsoEnd' || ph === 'pulsoResult') {
+      const Pp = S.pulso || {};
+      if (!Pp.playing) body = wait('Mira la tele', 'Esta prueba es para los que tienen sensor.');
+      else if (ph === 'pulsoCal') body = wait('Sujeta el móvil plano', 'Como una bandeja, a la altura del pecho. Empieza enseguida.');
+      else if (ph === 'pulsoPlay') { bare = true; body = '<section class="pulso-ph">' + tbar + '<canvas id="pcv" width="600" height="600"></canvas><div class="ppct-lab">En el centro</div><div class="ppct" id="ppct">–</div></section>'; }
+      else body = wait(Pp.res ? '+' + Pp.res.score + ' puntos' : '¡Tiempo!', Pp.res ? 'Bola en el centro: ' + Math.round(Pp.res.pct * 100) + ' %' : 'Calculando…');
     } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal' || ph === 'buzzWinner') {
       const Z = S.bz, lv = LEVELS[me.level];
       if (ph === 'buzzWinner') body = wait((Z.winners || []).some((w) => w.id === me.id) ? '¡Sigues en pie! +' + Z.bonus : 'Fin del botón rojo', (Z.winners || []).map((w) => esc(w.name)).join(', ') + (Z.winners && Z.winners.length ? ' gana la ronda.' : ''));
@@ -335,6 +436,7 @@
     else if (d.swap != null) { send({ t: 'swap', target: d.swap || null }); buzz(30); }
     else if (d.cmd) send({ t: 'cmd', c: d.cmd });
     else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
+    else if (d.sense) { sensorsOn().then((ok) => send({ t: 'senseReady', ok })); }
     else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.nomic) send({ t: 'karaReady', ok: false });

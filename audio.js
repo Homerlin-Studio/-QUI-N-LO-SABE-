@@ -193,6 +193,18 @@
         voice(b, { type: 'triangle', midi: 84, t, dur: 0.12, vol: 0.12, cutoff: 7000 });
         voice(b, { type: 'triangle', midi: 91, t: t + 0.09, dur: 0.2, vol: 0.12, cutoff: 7000, send: 0.4 });
         break;
+      case 'freeze': { // la música se corta de golpe
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sawtooth'; o.frequency.setValueAtTime(600, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.35);
+        g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+        o.connect(g).connect(b); o.start(t); o.stop(t + 0.45);
+        noise(b, t, 0.3, 0.2, 3000);
+        break;
+      }
+      case 'quake':
+        for (let k = 0; k < 6; k++) noise(b, t + k * 0.05, 0.12, 0.25, 200, 'lowpass');
+        voice(b, { type: 'sine', midi: 31, t, dur: 0.5, vol: 0.4 });
+        break;
       case 'timeup':
         [0, 0.15].forEach((d) => voice(b, { type: 'square', midi: 69, t: t + d, dur: 0.12, vol: 0.1, cutoff: 3000 }));
         break;

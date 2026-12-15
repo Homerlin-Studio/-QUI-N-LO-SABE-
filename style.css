@@ -416,3 +416,41 @@ html.phone .red-btn.locked{background:radial-gradient(circle at 35% 30%,#8a8fa8,
 #spotify-box.on{display:block}
 #spotify-box iframe{border:0;width:640px;height:152px}
 .spot-slot{height:168px}
+
+/* =================== ESTATUAS Y PULSO (tele) =================== */
+.stat-word{font-family:var(--disp);font-size:230px;line-height:1;color:var(--gold);text-shadow:0 10px 0 var(--coral2),0 0 90px rgba(255,210,63,.5)}
+.stat-word.small{font-size:90px}
+.stat-word.dance{background:linear-gradient(90deg,#ff4d5e,#ffd23f,#22e0d0,#b46cff,#ff4d5e);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
+  text-shadow:none;filter:drop-shadow(0 10px 0 rgba(0,0,0,.35));animation:rainbow 2s linear infinite,bounce .46s ease-in-out infinite alternate}
+@keyframes rainbow{to{background-position:300% 0}}
+@keyframes bounce{from{transform:translateY(0) rotate(-3deg)}to{transform:translateY(-24px) rotate(3deg)}}
+.stat-word.freeze{color:#bff6ff;text-shadow:0 10px 0 #2a7a96,0 0 90px rgba(120,230,255,.8);animation:shiver .12s linear 6}
+@keyframes shiver{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.ph-statFreeze .bg{filter:saturate(.3) hue-rotate(160deg)}
+.stat-sub{font-size:36px!important;color:var(--muted)}
+.stat-names{font-family:var(--disp);font-size:110px;margin-top:10px}
+.pulso-head{position:absolute;left:96px;right:96px;top:150px;text-align:center;font-family:var(--disp);font-size:60px;color:var(--gold)}
+.pulso-timer{position:absolute;left:0;right:0;top:240px;display:flex;justify-content:center}
+.arenas{position:absolute;left:96px;right:96px;top:300px;bottom:40px;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:26px 40px}
+.arena{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:30px;font-weight:900;color:var(--pc)}
+.arena canvas{width:300px;height:300px}
+.arenas.n5 .arena canvas,.arenas.n6 .arena canvas,.arenas.n7 .arena canvas,.arenas.n8 .arena canvas{width:290px;height:290px}
+.arenas.n5,.arenas.n6,.arenas.n7,.arenas.n8{gap:6px 40px}
+.arenas.n5 .arena,.arenas.n6 .arena,.arenas.n7 .arena,.arenas.n8 .arena{font-size:24px}
+.pulso-res h1{text-align:center}
+
+/* =================== ESTATUAS Y PULSO (móvil) =================== */
+html.phone .stat-ph{flex:1;min-height:calc(100vh - 110px);display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:30px;position:relative}
+html.phone .stat-ph.dance{background:linear-gradient(135deg,#ff4d5e,#ffd23f,#22e0d0,#b46cff);background-size:300% 300%;animation:rainbow 2.5s linear infinite}
+html.phone .stat-ph.freeze{background:linear-gradient(180deg,#bff6ff,#3aa7c9)}
+html.phone .stat-big{font-family:var(--disp);font-size:min(22vw,110px);color:#fff;text-shadow:0 6px 0 rgba(0,0,0,.3)}
+html.phone .freeze .stat-big{color:#0b3a4e;text-shadow:none}
+html.phone .warnbox{position:absolute;bottom:24px;left:16px;right:16px;text-align:center;padding:14px;border-radius:18px;background:#1a0710;color:#fff;font-weight:900;font-size:22px;opacity:0;transition:opacity .2s}
+html.phone .warnbox.on{opacity:1;animation:pulse .5s infinite}
+html.phone .pulso-ph{display:flex;flex-direction:column;align-items:center;gap:10px}
+html.phone .pulso-ph .tbar{width:100%}
+html.phone #pcv{width:min(92vw,60vh);height:min(92vw,60vh)}
+html.phone .ppct-lab{font-weight:800;color:var(--muted)}
+html.phone .ppct{font-family:var(--disp);font-size:56px;color:#7dff9a;line-height:1}
+.arenas.n1 .arena canvas,.arenas.n2 .arena canvas,.arenas.n3 .arena canvas,.arenas.n4 .arena canvas{width:400px;height:400px}
+#spotify-box.ens{top:auto;bottom:24px;left:auto;right:96px;transform:none}

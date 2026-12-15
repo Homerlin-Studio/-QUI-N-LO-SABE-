@@ -22,7 +22,9 @@
   };
   try { G.karaOn = localStorage.getItem('qls-kara') !== 'off'; } catch (e) {}
   // Orden de las rondas (el karaoke va entre el «¿Quién lo sabe?» y el duelo).
-  const order = () => G.karaOn ? [1, 2, 6, 3, 4, 7, 5] : [1, 2, 3, 4, 7, 5];
+  // karaOn = «Pruebas físicas» (karaoke, estatuas y pulso de cirujano).
+  const order = () => G.karaOn ? [1, 2, 6, 3, 8, 4, 9, 7, 5] : [1, 2, 3, 4, 7, 5];
+  const after = (r) => { const o = order(); return o[o.indexOf(r) + 1] || 5; };
   const roundNo = () => Math.max(1, order().indexOf(G.round) + 1);
 
   // ---------- Canciones ----------
@@ -123,6 +125,10 @@
     const D = G.duel, B = G.board, K = G.kara;
     if (m.t === 'answer' && G.phase === 'buzzAnswer') { if (G.buzz && p.id === G.buzz.buzzer && !G.paused) buzzJudge(m.choice); }
     else if (m.t === 'buzz') onBuzz(p);
+    else if (m.t === 'senseReady') senseReady(p, m.ok);
+    else if (m.t === 'mot') statMotion(p, Number(m.v) || 0);
+    else if (m.t === 'ball') { if (G.pulso && G.phase === 'pulsoPlay') G.pulso.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, in: !!m.in }; }
+    else if (m.t === 'pulsoScore') pulsoScore(p, m);
     else if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
@@ -164,14 +170,17 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'party', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
     else if (phase === 'karaSing') A.music(null);
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
-    else if (phase === 'buzzWinner') { A.music(null); A.sfx('win'); }
+    else if (phase === 'buzzWinner' || phase === 'statWinner') { A.music(null); A.sfx('win'); }
+    else if (phase === 'statFreeze') { A.music(null); A.sfx('freeze'); }
+    else if (phase === 'statResult' || phase === 'pulsoEnd') A.music(null);
+    else if (phase === 'pulsoResult') { A.music(null); A.sfx('intro'); }
     else if (phase === 'karaResult') { A.music(null); A.sfx('reveal'); A.sfx(G.kara && G.kara.score >= 150 ? 'right' : 'wrong'); }
     else if (phase === 'final') { A.music(null); A.sfx('win'); setTimeout(() => { if (G.phase === 'final') A.music('party'); }, 3600); }
     else if (music[phase]) A.music(music[phase]);
@@ -179,7 +188,7 @@
   function unlockAudio() {
     if (A.unlocked) return;
     A.init(); A.preload();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
@@ -194,12 +203,14 @@
       if (G.cur && G.cur.pausedAt) for (const l in G.cur.levels) G.cur.levels[l].deadline += Date.now() - G.cur.pausedAt;
       if (G.cur && G.cur.pausedAt && G.cur.open) for (const l in G.cur.open) G.cur.open[l] += Date.now() - G.cur.pausedAt;
       if (G.phase === 'karaSing') { G.onEnd = null; return karaStart(); }
+      if (G.stat) G.stat.alive.forEach((id) => { G.stat.lastMove[id] = Date.now(); G.stat.warned[id] = false; });
     }
     focusIndex = 0; render(); sync();
   }
   let lastTick = 0;
   setInterval(() => {
     if (!G.paused && G.onEnd && G.phaseEnd && Date.now() >= G.phaseEnd) endPhase();
+    if (!G.paused && G.phase === 'statDance') statIdleCheck();
     const r = Math.ceil(remaining() / 1000);
     if (G.phase === 'question' && !G.paused && r <= 5 && r > 0 && r !== lastTick) { lastTick = r; A.sfx('tick'); }
     paintTimers();
@@ -224,11 +235,14 @@
 
   function startRound(r) {
     G.round = r; G.qIndex = 0; G.cur = null;
-    if (r === 3 && online().length < 2) return startRound(4);
+    if ((r === 3 || r === 8) && online().length < 2) return startRound(after(r));
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
     if (r === 5) setupLadder();
-    if (r === 7 && online().length < 2) return startRound(5);
+    if (r === 7 && online().length < 2) return startRound(after(r));
+    if (r === 8 || r === 9) G.sense = { kind: r, ready: {} };
+    if (r === 8) G.stat = null;
+    if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
     setPhase('intro', 7000, roundStep);
@@ -244,12 +258,13 @@
     else if (r === 4) boardNext();
     else if (r === 6) karaNext();
     else if (r === 7) buzzNext();
+    else if (r === 8 || r === 9) senseNext();
     else ladderNext();
   }
   function roundEnd() {
     G.cur = null;
     if (G.round === 5) return finish();
-    const o = order(), next = o[o.indexOf(G.round) + 1] || 5;
+    const next = after(G.round);
     setPhase('scores', 8000, () => startRound(next));
   }
   function finish() {
@@ -528,11 +543,125 @@
     setPhase('buzzWinner', 8000, roundEnd);
   }
 
+  // ---------- Pruebas con el sensor del móvil: preparación común ----------
+  function senseNext() { setPhase('sensePrep', 20000, senseGo); }
+  function senseReady(p, ok) {
+    if (G.phase !== 'sensePrep' || !G.sense) return;
+    G.sense.ready[p.id] = ok ? 'ok' : 'no';
+    render(); sync();
+    if (online().every((x) => G.sense.ready[x.id])) setTimeout(() => { if (G.phase === 'sensePrep' && !G.paused) endPhase(); }, 800);
+  }
+  function senseGo() {
+    G.onEnd = null;
+    const ready = online().filter((p) => G.sense.ready[p.id] === 'ok').map((p) => p.id);
+    if (G.sense.kind === 8) statStart(ready); else pulsoStart(ready);
+  }
+
+  // ---------- Las estatuas ----------
+  // El móvil envía cada 0,1 s cuánto se ha movido (aceleración sin gravedad, en m/s²).
+  const DANCE_T = 1.2, FREEZE_T = 1.6, IDLE_WARN = 2000, IDLE_OUT = 3000, FREEZE_HOLD = 3000;
+  function statStart(ready) {
+    G.stat = { alive: ready.slice(), out: [], stop: 0, margin: 1000, freezeAt: 0, lastMove: {}, warned: {}, pend: [], flash: null, winners: [], bonus: 0, why: {} };
+    online().forEach((p) => { if (!ready.includes(p.id)) { G.stat.out.push(p.id); G.stat.why[p.id] = 'sin sensor'; } });
+    statDance();
+  }
+  const statAlive = () => G.stat.alive.map(byId).filter((p) => p && p.online);
+  function statDance() {
+    const S = G.stat;
+    S.alive = statAlive().map((p) => p.id);
+    if (S.alive.length <= 1 || S.stop >= 8) return statEnd();
+    const now = Date.now();
+    S.alive.forEach((id) => { S.lastMove[id] = now; S.warned[id] = false; });
+    S.pend = [];
+    setPhase('statDance', 4000 + Math.random() * 5000, statFreeze);
+  }
+  function statFreeze() {
+    const S = G.stat;
+    S.stop++; S.freezeAt = Date.now(); S.margin = Math.max(600, 1000 - 100 * (S.stop - 1)); S.pend = [];
+    setPhase('statFreeze', S.margin + FREEZE_HOLD, statJudge);
+  }
+  function statMotion(p, v) {
+    const S = G.stat;
+    if (!S || G.paused || !S.alive.includes(p.id)) return;
+    const now = Date.now();
+    if (G.phase === 'statDance' && v > DANCE_T) { S.lastMove[p.id] = now; S.warned[p.id] = false; }
+    if (G.phase === 'statFreeze' && now - S.freezeAt > S.margin && v > FREEZE_T && !S.pend.includes(p.id)) { S.pend.push(p.id); render(); }
+  }
+  function statOut(ids, why) {
+    const S = G.stat;
+    ids.forEach((id) => { S.alive = S.alive.filter((x) => x !== id); S.out.push(id); S.why[id] = why; });
+  }
+  function statIdleCheck() {
+    const S = G.stat; if (!S) return;
+    const now = Date.now();
+    for (const p of statAlive()) {
+      const idle = now - (S.lastMove[p.id] || now);
+      if (idle > IDLE_WARN && !S.warned[p.id]) { S.warned[p.id] = true; if (p.cid) room.send(p.cid, { t: 'warn' }); }
+      if (idle > IDLE_OUT && statAlive().length > 1) {
+        statOut([p.id], 'dejó de bailar');
+        S.flash = { name: p.name, color: p.color, text: 'ha dejado de bailar', until: now + 2500 };
+        A.sfx('wrong'); render(); sync();
+        if (statAlive().length <= 1) { G.onEnd = null; return statEnd(); }
+      }
+    }
+  }
+  function statJudge() {
+    const S = G.stat;
+    let moved = S.pend.filter((id) => S.alive.includes(id));
+    if (moved.length && moved.length >= S.alive.length) { S.lastAllMoved = true; moved = []; } else S.lastAllMoved = false;
+    statOut(moved, 'se movió');
+    S.lastMoved = moved;
+    setPhase('statResult', 3000, statDance);
+  }
+  function statEnd() {
+    const S = G.stat, w = statAlive();
+    S.bonus = w.length === 1 ? 300 : w.length ? 150 : 0;
+    w.forEach((p) => { p.score += S.bonus; });
+    S.winners = w.map((p) => p.id);
+    setPhase('statWinner', 8000, roundEnd);
+  }
+
+  // ---------- Pulso de cirujano ----------
+  const PULSO_MS = 30000;
+  function pulsoStart(ready) {
+    G.pulso = { players: ready.slice(), pos: {}, scores: {}, quakes: 0 };
+    if (!ready.length) return roundEnd();
+    setPhase('pulsoCal', 4000, () => {
+      setPhase('pulsoPlay', PULSO_MS, () => setPhase('pulsoEnd', 2500, pulsoResult));
+      pulsoQuake();
+    });
+  }
+  function pulsoQuake() {
+    const delay = 3000 + Math.random() * 3000;
+    setTimeout(() => {
+      if (G.phase !== 'pulsoPlay') return;
+      if (!G.paused && remaining() > 1500) {
+        const ang = Math.random() * Math.PI * 2, f = 0.9 + Math.random() * 0.5;
+        const q = { t: 'quake', x: Math.cos(ang) * f, y: Math.sin(ang) * f };
+        G.pulso.quakes++; G.pulso.shake = Date.now();
+        A.sfx('quake');
+        online().forEach((p) => { if (p.cid && G.pulso.players.includes(p.id)) room.send(p.cid, q); });
+      }
+      pulsoQuake();
+    }, delay);
+  }
+  function pulsoScore(p, m) {
+    const P = G.pulso;
+    if (!P || !P.players.includes(p.id) || P.scores[p.id] || !['pulsoPlay', 'pulsoEnd'].includes(G.phase)) return;
+    P.scores[p.id] = { score: Math.max(0, Math.min(300, Math.round(+m.score || 0))), pct: Math.max(0, Math.min(1, +m.pct || 0)) };
+    if (G.phase === 'pulsoEnd' && P.players.every((id) => P.scores[id] || !(byId(id) || {}).online)) { G.onEnd = null; pulsoResult(); }
+  }
+  function pulsoResult() {
+    const P = G.pulso;
+    P.players.forEach((id) => { const p = byId(id), r = P.scores[id]; if (p && r) p.score += r.score; });
+    setPhase('pulsoResult', 9000, roundEnd);
+  }
+
   // ---------- Modo ensayo: escuchar cada canción con la melodía guía ----------
   let ensayoFocus = 0;
   function ensayoPlay(id) {
     const s = QLS_SONGS.get(id); if (!s) return;
-    ensayoFocus = focusIndex;
+    ensayoFocus = focusIndex; G.ensayoSp = null; spotify();
     A.preload().then(() => {
       G.kara = { singer: null, song: id, take: 1, trail: [], t0: Date.now() + 600, guide: true };
       A.karaoke(s, performance.now() + 600, { guide: true });
@@ -570,6 +699,12 @@
       players: G.players.map((x) => ({ id: x.id, name: x.name, color: x.color, online: x.online, score: x.score }))
     };
     v.roundNo = roundNo(); v.roundsTotal = order().length;
+    if (G.sense && (G.round === 8 || G.round === 9)) {
+      v.sense = { kind: G.sense.kind, ready: G.sense.ready[p.id] || null, remain: remaining() };
+      const S = G.stat, P = G.pulso;
+      if (S && G.round === 8) v.stat = { alive: S.alive.includes(p.id), why: S.why[p.id] || null, stop: S.stop, winners: S.winners.map((id) => mini(byId(id))), bonus: S.bonus, moved: (S.lastMoved || []).map((id) => (byId(id) || {}).name) };
+      if (P && G.round === 9) v.pulso = { playing: P.players.includes(p.id), remain: remaining(), res: P.scores[p.id] || null };
+    }
     const Z = G.buzz;
     if (Z && G.round === 7) {
       const bz = byId(Z.buzzer);
@@ -658,6 +793,17 @@
         }
       } else if (mode === 'lobby') status = '<span class="lvl" style="--lc:' + LEVELS[p.level].color + '">' + LEVELS[p.level].name + '</span>';
       else if (mode === 'boardPick' && B && p.id === B.chooser) status = '<b class="gold">Elige casilla</b>';
+      else if ((G.round === 8 || G.round === 9) && mode === 'sensePrep' && G.sense) {
+        const r = G.sense.ready[p.id];
+        status = r === 'ok' ? '<b class="ok">Listo</b>' : r === 'no' ? '<b class="bad">Sin sensor</b>' : '<span>Preparando…</span>';
+      }
+      else if (G.round === 8 && G.stat && mode.startsWith('stat')) {
+        const S = G.stat;
+        if (S.out.includes(p.id)) { dim = true; status = '<b class="bad">' + (S.why[p.id] === 'sin sensor' ? 'Sin sensor' : 'Eliminado') + '</b>'; }
+        else if (mode === 'statFreeze' && S.pend.includes(p.id)) status = '<b class="bad">¡Se ha movido!</b>';
+        else if (mode === 'statWinner') status = '<b class="ok">+' + S.bonus + '</b>';
+        else status = '<b class="ok">En pie</b>';
+      }
       else if (G.round === 7 && G.buzz && ['buzz', 'buzzAnswer', 'buzzReveal', 'buzzWinner'].includes(mode)) {
         const Z = G.buzz;
         if (Z.out.includes(p.id)) { dim = true; status = '<b class="bad">Eliminado</b>'; }
@@ -685,6 +831,7 @@
     else if (G.round === 3 && G.duel) info = 'Duelo ' + Math.min(G.duel.n + (G.phase === 'duelResult' ? 0 : 1), G.duel.total) + ' de ' + G.duel.total + (G.phase === 'question' || G.phase === 'reveal' ? ' · Pregunta ' + Math.min(G.duel.q + 1, 3) + ' de 3' : '');
     else if (G.round === 4 && G.board) info = 'Quedan ' + G.board.cells.filter((c) => !c.used).length + ' casillas';
     else if (G.round === 5) info = 'Pregunta ' + Math.max(1, G.qIndex + (G.phase === 'question' ? 1 : 0));
+    else if (G.round === 8 && G.stat) info = 'Quedan ' + G.stat.alive.length + ' · Parada ' + Math.max(1, G.stat.stop);
     else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
     else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
     if (G.ensayo) return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ensayo de canciones</div></header>';
@@ -747,7 +894,7 @@
       h = '<div class="lobby"><section class="lobby-left"><h1 class="logo">¿Quién lo sabe?</h1>' +
         '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>' +
         '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>' +
-        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Karaoke: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
+        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Pruebas físicas: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
@@ -794,6 +941,37 @@
           B.cells.map((c, i) => '<div class="cell' + (c.used ? ' used' : '') + (i === B.cell ? ' last' : '') + '">' + (c.used ? '' : c.value) + '</div>').join('') + '</div>' +
           '<div class="board-timer">' + timerBar() + '</div>' + atriles(ph);
       }
+    } else if (ph === 'sensePrep') {
+      const R = ROUNDS[G.round];
+      h = topbar() + '<div class="center-stage"><div class="cat-label">' + R.name + '</div><div class="cat-big small">' + (G.round === 8 ? '¡A bailar!' : 'Pulso firme') + '</div>' +
+        '<p>Pulsa <b>Activar sensor</b> en tu móvil y sujétalo bien con la mano.</p>' + timerBar() + '</div>' + atriles('sensePrep');
+    } else if (ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
+      const S = G.stat;
+      let mid = '';
+      if (ph === 'statDance') mid = '<div class="stat-word dance">¡A bailar!</div><p class="stat-sub">Si te quedas quieto con música, quedas eliminado</p>';
+      else if (ph === 'statFreeze') mid = '<div class="stat-word freeze">¡Quietos!</div>' + timerBar();
+      else if (ph === 'statResult') {
+        const m = (S.lastMoved || []).map(byId).filter(Boolean);
+        mid = m.length ? '<div class="stat-word small">Se ' + (m.length > 1 ? 'han' : 'ha') + ' movido</div><div class="stat-names">' + m.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') + '</div>'
+          : '<div class="stat-word small">' + (S.lastAllMoved ? '¡Os habéis movido todos! Nadie queda fuera' : '¡Nadie se ha movido!') + '</div>';
+      } else {
+        const w = S.winners.map(byId).filter(Boolean);
+        mid = '<div class="cat-label">' + (w.length === 1 ? 'Última estatua en pie' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 1 ? ' small' : '') + '">' +
+          (w.length ? w.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') : 'Nadie') + '</div>' + (S.bonus ? '<div class="kara-score">+' + S.bonus + '</div>' : '');
+      }
+      const fl = S.flash && S.flash.until > Date.now() ? '<div class="buzz-banner bad" style="--pc:' + S.flash.color + '"><b>' + esc(S.flash.name) + '</b> ' + S.flash.text + '</div>' : '';
+      h = topbar() + '<div class="center-stage stat ' + ph + '">' + mid + '</div>' + fl + atriles(ph);
+    } else if (ph === 'pulsoCal' || ph === 'pulsoPlay' || ph === 'pulsoEnd' || ph === 'pulsoResult') {
+      const P = G.pulso, ps = P.players.map(byId).filter(Boolean);
+      if (ph === 'pulsoResult') {
+        const r = ps.map((p) => ({ p, r: P.scores[p.id] || { score: 0, pct: 0 } })).sort((a, b) => b.r.score - a.r.score);
+        h = topbar() + '<div class="scores pulso-res"><h1>Pulso de cirujano</h1><ol class="rank">' + r.map((x, i) =>
+          '<li style="--pc:' + x.p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(x.p.name) + '</span><span class="track"><i style="width:' + Math.max(4, Math.round(100 * x.r.pct)) + '%"></i></span><span class="pts">+' + x.r.score + '</span></li>').join('') + '</ol></div>';
+      } else {
+        h = topbar() + '<div class="pulso-head">' + (ph === 'pulsoCal' ? 'Sujeta el móvil plano, como una bandeja… ¡ya casi!' : ph === 'pulsoEnd' ? '¡Tiempo!' : 'Mantén la bola en el centro') + '</div>' +
+          (ph === 'pulsoPlay' ? '<div class="pulso-timer">' + timerBar() + '</div>' : '') +
+          '<div class="arenas n' + Math.min(ps.length, 8) + '">' + ps.map((p) => '<div class="arena" style="--pc:' + p.color + '"><canvas data-arena="' + esc(p.id) + '" width="300" height="300"></canvas><b>' + esc(p.name) + '</b></div>').join('') + '</div>';
+      }
     } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal') {
       h = renderBuzz(ph);
     } else if (ph === 'buzzWinner') {
@@ -804,7 +982,7 @@
     } else if (ph === 'ensayo') {
       h = topbar() + '<div class="ensayo"><p class="ensayo-note">Escucha cada canción con la melodía guía. Las marcadas «por revisar» se transcribieron de memoria: actívalas solo si suenan bien.</p><div class="song-grid">' +
         QLS_SONGS.list.map((s) => '<div class="song-row' + (songOn(s) ? ' on' : '') + '"><div class="song-t"><b>' + esc(s.t) + '</b><small>' + esc(s.a) + (s.rev ? ' · <em>por revisar</em>' : '') + '</small></div>' +
-          '<button class="focusable" data-act="play:' + s.id + '">Escuchar</button><button class="focusable tog" data-act="tog:' + s.id + '">' + (songOn(s) ? 'En el juego' : 'Fuera') + '</button></div>').join('') +
+          (s.sp ? '<button class="focusable" data-act="sp:' + s.id + '">Original</button>' : '') + '<button class="focusable" data-act="play:' + s.id + '">Base</button><button class="focusable tog" data-act="tog:' + s.id + '">' + (songOn(s) ? 'En el juego' : 'Fuera') + '</button></div>').join('') +
         '</div></div>';
     } else if (ph === 'karaPrep') {
       const K = G.kara, p = byId(K.singer), sg = QLS_SONGS.get(K.song);
@@ -848,7 +1026,7 @@
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '');
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
@@ -865,9 +1043,10 @@
   const spBox = document.createElement('div'); spBox.id = 'spotify-box'; frame.appendChild(spBox);
   const spInner = document.createElement('div'); spBox.appendChild(spInner);
   function spotify() {
-    const sg = G.phase === 'karaPrep' && G.kara && QLS_SONGS.get(G.kara.song);
-    const want = sg && sg.sp ? sg.sp + '#' + G.kara.done.length : null;
-    spBox.classList.toggle('on', !!want);
+    const ens = G.phase === 'ensayo' && G.ensayoSp;
+    const sg = ens ? QLS_SONGS.get(G.ensayoSp) : G.phase === 'karaPrep' && G.kara && QLS_SONGS.get(G.kara.song);
+    const want = sg && sg.sp ? sg.sp + '#' + (ens ? 'e' : G.kara.done.length) : null;
+    spBox.classList.toggle('on', !!want); spBox.classList.toggle('ens', !!ens);
     if (!want) { if (spCtl && spFor) { try { spCtl.pause(); } catch (e) {} } spFor = null; return; }
     if (want === spFor) return;
     if (!spApi) {
@@ -921,8 +1100,25 @@
 
   // ---------- Karaoke: rollo de notas, letra y voz del cantante en directo ----------
   let lyIdx = -2;
+  function drawArenas() {
+    if (!G.pulso || !['pulsoCal', 'pulsoPlay', 'pulsoEnd'].includes(G.phase)) return;
+    const shake = G.pulso.shake && Date.now() - G.pulso.shake < 600 ? (Math.random() - 0.5) * 14 : 0;
+    stage.querySelectorAll('canvas[data-arena]').forEach((cv) => {
+      const x = cv.getContext('2d'), W = cv.width, c = W / 2, p = byId(cv.dataset.arena), pos = G.pulso.pos[cv.dataset.arena] || { x: 0, y: 0, in: true };
+      x.clearRect(0, 0, W, W);
+      x.save(); x.translate(shake, shake * 0.6);
+      x.fillStyle = 'rgba(10,16,52,.9)'; x.beginPath(); x.arc(c, c, c - 6, 0, 7); x.fill();
+      x.strokeStyle = 'rgba(255,255,255,.15)'; x.lineWidth = 3; x.stroke();
+      x.beginPath(); x.arc(c, c, (c - 6) * 0.3, 0, 7); x.fillStyle = pos.in ? 'rgba(125,255,154,.25)' : 'rgba(255,210,63,.12)'; x.fill();
+      x.strokeStyle = pos.in ? '#7dff9a' : '#ffd23f'; x.lineWidth = 4; x.stroke();
+      const bx = c + pos.x * (c - 26), by = c + pos.y * (c - 26);
+      x.beginPath(); x.arc(bx, by, 18, 0, 7); x.fillStyle = p ? p.color : '#fff'; x.shadowColor = x.fillStyle; x.shadowBlur = 20; x.fill(); x.shadowBlur = 0;
+      x.restore();
+    });
+  }
   function drawKara() {
     requestAnimationFrame(drawKara);
+    drawArenas();
     const cv = G.phase === 'karaSing' && G.kara && document.getElementById('roll');
     if (!cv) { lyIdx = -2; return; }
     const K = G.kara, s = QLS_SONGS.get(K.song), x = cv.getContext('2d');
@@ -1021,6 +1217,7 @@
     else if (a === 'music') { A.setMusicOn(!A.musicOn); render(); }
     else if (a === 'kara') { G.karaOn = !G.karaOn; try { localStorage.setItem('qls-kara', G.karaOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a.startsWith('play:')) { unlockAudio(); ensayoPlay(a.slice(5)); }
+    else if (a.startsWith('sp:')) { G.ensayoSp = G.ensayoSp === a.slice(3) ? null : a.slice(3); A.music(null); render(); }
     else if (a.startsWith('tog:')) { toggleSong(a.slice(4)); render(); }
     else if (a === 'resume') setPaused(false);
     else if (a === 'skip') { G.paused = false; endPhase(); }

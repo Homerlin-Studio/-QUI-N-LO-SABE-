@@ -75,13 +75,6 @@
       ['fill de la Verge Maria, n’és nat en una establia', 'D4:.5 E4:.5 F4:.5 G4:.5 A4:.5 A4:.5 A4:1 D4:.5 E4:.5 F4:.5 G4:.5 A4:.5 A4:.5 A4:1'],
       ['fum, fum, fum', 'D5:1 C5:1 D5:2']
     ] },
-    { id: 'riu', st: 'villancico', t: 'Riu, riu, chiu', a: 'Anónimo (Cancionero de Upsala, 1556)', bpm: 132, bar: 2, k: 'G', rev: true, lines: [
-      ['Riu, riu, chiu, la guarda ribera', 'G4:1 G4:1 G4:1 R:1 G4:.5 F#4:.5 G4:.5 A4:.5 B4:1 G4:1'],
-      ['Dios guardó el lobo de nuestra cordera', 'B4:.5 C5:.5 D5:1 C5:.5 B4:.5 A4:1 B4:.5 A4:.5 G4:.5 F#4:.5 G4:2'],
-      ['Dios guardó el lobo de nuestra cordera', 'B4:.5 C5:.5 D5:1 C5:.5 B4:.5 A4:1 B4:.5 A4:.5 G4:.5 F#4:.5 G4:2'],
-      ['El lobo rabioso la quiso morder', 'D4:.5 G4:.5 G4:.5 A4:.5 B4:.5 B4:.5 A4:.5 G4:.5 A4:.5 B4:.5 A4:1'],
-      ['mas Dios poderoso la supo defender', 'D4:.5 G4:.5 G4:.5 A4:.5 B4:.5 B4:.5 A4:.5 G4:.5 A4:.5 F#4:.5 G4:2']
-    ] },
     { id: 'nochepaz', st: 'balada', t: 'Noche de paz', a: 'F. X. Gruber, letra de F. Fliedner', bpm: 96, bar: 3, k: 'C', lines: [
       ['Noche de paz, noche de amor', 'G4:1.5 A4:.5 G4:1 E4:3 G4:1.5 A4:.5 G4:1 E4:3'],
       ['todo duerme en derredor', 'D5:2 D5:1 B4:3 C5:2 C5:1 G4:3'],
@@ -93,17 +86,6 @@
       ['¿Dónde vas con vestido chiné?', 'G4:.5 G4:.5 G4:.5 B4:.5 B4:.5 A4:.5 B4:.5 C5:.5 B4:1 R:1'],
       ['A lucirme y a ver la verbena', 'G4:.5 G4:.5 A4:.5 B4:.5 C5:.5 D5:.5 E5:.5 D5:.5 C5:1 R:1'],
       ['y a meterme en la cama después', 'E5:.5 D5:.5 C5:.5 B4:.5 A4:.5 G4:.5 A4:.5 B4:.5 C5:2']
-    ] },
-    { id: 'revoltosa', st: 'vals', t: 'Dúo de La revoltosa', a: 'R. Chapí, letra de J. López Silva y C. Fernández Shaw', bpm: 100, bar: 3, k: 'G', rev: true, lines: [
-      ['¿Por qué de mis ojos los tuyos retiras?', 'D4:1 G4:1 G4:1 A4:1 B4:1 B4:1 C5:1 B4:1 A4:1 G4:3'],
-      ['¿Por qué no me miras como antes me mirabas?', 'D4:1 A4:1 A4:1 B4:1 C5:1 C5:1 D5:1 C5:1 B4:1 A4:3'],
-      ['¿Por qué de mis ojos los tuyos retiras?', 'D4:1 G4:1 G4:1 A4:1 B4:1 B4:1 C5:1 B4:1 A4:1 G4:3']
-    ] },
-    { id: 'paloma', st: 'habanera', t: 'La paloma', a: 'Sebastián Iradier', bpm: 84, bar: 2, k: 'G', rev: true, lines: [
-      ['Cuando salí de La Habana, ¡válgame Dios!', 'D4:.5 G4:.5 G4:.5 G4:.5 F#4:.5 G4:.5 A4:.5 G4:.5 B4:1 A4:.5 G4:.5 F#4:1 R:1'],
-      ['nadie me ha visto salir si no fui yo', 'D4:.5 F#4:.5 F#4:.5 F#4:.5 E4:.5 F#4:.5 G4:.5 F#4:.5 A4:1 G4:.5 F#4:.5 G4:1 R:1'],
-      ['Si a tu ventana llega una paloma', 'B4:.75 B4:.25 B4:.5 C5:.5 D5:1 B4:.5 G4:.5 A4:1 R:1'],
-      ['trátala con cariño, que es mi persona', 'A4:.75 A4:.25 A4:.5 B4:.5 C5:1 A4:.5 F#4:.5 G4:2']
     ] },
     { id: 'carmen', st: 'habanera', t: 'Habanera de Carmen', a: 'G. Bizet, letra de H. Meilhac y L. Halévy', bpm: 72, bar: 2, k: 'D', minor: true, rev: true, lines: [
       ['L’amour est un oiseau rebelle', 'D5:.75 C#5:.25 C5:.5 C5:.5 B4:.25 Bb4:.25 A4:.5 A4:1'],
@@ -134,11 +116,6 @@
       ['ya no puede caminar', 'F4:1 F4:.5 E4:.5 E4:1 D4:.5 D4:.5 C4:2 R:1'],
       ['porque no tiene, porque le falta', 'C4:.5 C4:.5 C4:.5 E4:1.5 G4:1 R:.5 C4:.5 C4:.5 C4:.5 E4:1.5 G4:1.5 R:.5'],
       ['las dos patitas de atrás', 'C5:1 D5:.5 C5:.5 Bb4:.5 A4:.5 G4:.5 F4:2 R:1']
-    ] },
-    { id: 'colores', st: 'vals', t: 'De colores', a: 'Tradicional', bpm: 108, bar: 3, k: 'C', rev: true, lines: [
-      ['De colores, de colores se visten los campos en la primavera', 'G4:1 C5:1 C5:1 C5:2 G4:1 C5:1 C5:1 B4:1 C5:.5 D5:.5 E5:.5 D5:.5 C5:.5 B4:.5 A4:1 B4:.5 C5:.5 D5:3'],
-      ['De colores, de colores son los pajaritos que vienen de afuera', 'G4:1 D5:1 D5:1 D5:2 G4:1 D5:1 D5:1 C5:1 D5:.5 E5:.5 F5:.5 E5:.5 D5:.5 C5:.5 B4:1 C5:.5 D5:.5 E5:3'],
-      ['Y por eso los grandes amores de muchos colores me gustan a mí', 'G4:.5 A4:.5 B4:.5 C5:.5 D5:.5 E5:.5 F5:1 E5:.5 D5:.5 C5:1 B4:.5 A4:.5 G4:.5 A4:.5 B4:1 D5:1 C5:3']
     ] },
     { id: 'susanna', st: 'pop', t: 'Oh! Susanna', a: 'Stephen Foster', bpm: 120, bar: 4, k: 'C', lines: [
       ['I come from Alabama with a banjo on my knee', 'C4:.5 D4:.5 E4:1 G4:1 G4:1.5 A4:.5 G4:1 E4:1 C4:1.5 D4:.5 E4:1 E4:1 D4:1 C4:1 D4:3'],
@@ -174,7 +151,31 @@
 
   // Muestra de la canción original en Spotify (identificador de pista), una por canción.
   // Se reproduce con el reproductor oficial incrustado antes de cantar. Vacío = sin muestra.
-  const SPOTIFY = {};
+  // Lista del usuario: https://open.spotify.com/playlist/7lIZk9iB6PYdwhxuVibp6p
+  const SPOTIFY = {
+    martinillo: '22EgAusY36QnD6UN7dUUlE',
+    muneca: '1nYILpSU7iHdK3Z6akgn9n',
+    peces: '3wx5nOJAEfkn1JcQwHI3tx',
+    belen: '0Y05pDSrDsFDBDjKE8cgue',
+    nochepaz: '3UfvkPBIzvxdGXW7Ky5RDG',
+    sole: '6ua4ZcCoSABREsczFvGLI6',
+    amazing: '4ooBHOtHLbF7PFKXjLopo1',
+    corro: '6H3vQNZ9GDK6E0PgZZyjnO',
+    arroz: '1MhSfRgxOI70cUSHGtT84p',
+    campana: '1uG3IRLMcU6TT7KDL5ZzwE',
+    fum: '3atEkkd5cpLNINMH5nOaII',
+    manton: '6t3SrmcmLrol97jZSUUrnM',
+    carmen: '73SspxaPunDh3aCojPH0gJ',
+    funiculi: '30nCas9Q3C1c3jpWuTt084',
+    susanna: '2GTS2jLBWE2s8PJ7x2EpIh',
+    auld: '75kYrM1fPuVd11jhSYSHA9',
+    patio: '6PdLffpbyn640vSD9pWJ3r',
+    boton: '76eZ61mGYB7z93Tr3lOjuJ',
+    marimorena: '0a2f38LSpzWqhCLdyQieSH',
+    cucaracha: '7vUU63HyochOSQ8OBvf5uk',
+    jingle: '4wtbTTzZ2PRfwOkIrcindc',
+    saints: '56kjbUP87bovry1yurwP2t'
+  };
   RAW.forEach((s) => { if (SPOTIFY[s.id]) s.sp = SPOTIFY[s.id]; });
 
   const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };

@@ -18,6 +18,8 @@ window.QLS = {
     4: { name: 'El panel', rule: 'Doce casillas de 100, 200 y 300 puntos. Por turnos, cada uno elige una y todos responden. Dos esconden sorpresas.' },
     6: { name: 'El karaoke', rule: 'Cada concursante canta un trozo de una canción con el móvil cerca de la boca. El móvil escucha la afinación y da hasta 300 puntos.' },
     7: { name: 'El botón rojo', rule: 'Un solo pulsador. Se abre primero para Infantil, luego para Medio y luego para Experto. Quien pulsa responde: si acierta suma 100 y si falla queda eliminado. El último en pie gana 300.' },
+    8: { name: 'Las estatuas', rule: 'Baila con el móvil en la mano mientras suena la música. Cuando se pare, ¡quieto como una estatua! Quien se mueva, o deje de bailar con música, queda eliminado. El último en pie gana 300.' },
+    9: { name: 'Pulso de cirujano', rule: 'Mantén la bola en el centro de la pantalla del móvil inclinándolo con cuidado. Cuidado con los terremotos. Cuanto más tiempo en el centro, más puntos: hasta 300.' },
     5: { name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.' }
   },
   esc(s) {
