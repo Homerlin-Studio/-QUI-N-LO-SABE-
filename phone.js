@@ -76,6 +76,17 @@
     }
     if (S.phase !== 'karaSing' && sing && sing.sent) sing = null;
   }
+  let openAt = 0, openTimer = null;
+  function buzzState() {
+    const Z = S.bz;
+    if (!Z) return;
+    if (S.phase === 'buzz' && Z.openIn != null) {
+      openAt = Date.now() + Z.openIn;
+      clearTimeout(openTimer);
+      if (Z.openIn > 0) openTimer = setTimeout(() => { buzz(80); render(); }, Z.openIn + 20);
+    }
+    if (S.phase === 'buzz' || S.phase === 'buzzAnswer') deadlineFor(Z.remain, S.phase === 'buzzAnswer' ? 8000 : Math.max(Z.remain, 12000));
+  }
   function deadlineFor(remain, tot) { deadline = Date.now() + remain; total = tot; }
   function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
 
@@ -136,6 +147,7 @@
         if (S.phase === 'question' && (!prev || prev.phase !== 'question') && S.q) buzz(40);
         if (S.me) profile.level = S.me.level;
         karaState(prev);
+        buzzState();
         render();
       }
     });
@@ -240,6 +252,28 @@
       else body = wait(esc(B.chooser.name) + ' decide', 'Puede cambiar sus puntos con los de un rival.');
     } else if (ph === 'swapDone') {
       body = wait('Intercambio hecho', esc(S.swapInfo.a.name) + ' y ' + esc(S.swapInfo.b.name) + ' cambian sus puntos.');
+    } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal' || ph === 'buzzWinner') {
+      const Z = S.bz, lv = LEVELS[me.level];
+      if (ph === 'buzzWinner') body = wait((Z.winners || []).some((w) => w.id === me.id) ? '¡Sigues en pie! +' + Z.bonus : 'Fin del botón rojo', (Z.winners || []).map((w) => esc(w.name)).join(', ') + (Z.winners && Z.winners.length ? ' gana la ronda.' : ''));
+      else if (!Z.alive && ph !== 'buzzReveal') body = wait('Eliminado', 'Mira la tele: sigue la ronda hasta que quede uno.');
+      else if (ph === 'buzz') {
+        const locked = !openAt || Date.now() < openAt;
+        bare = true;
+        body = '<section class="pad" style="--lc:' + lv.color + '"><div class="pad-head"><span class="lvl">Tu panel: ' + lv.name + '</span>' + tbar + '</div>' +
+          '<div class="red-wrap"><button class="red-btn' + (locked ? ' locked' : '') + '" data-buzz="1"' + (locked || S.paused ? ' disabled' : '') + '><span>' + (locked ? 'Espera…' : '¡Pulsa!') + '</span></button></div>' +
+          '<p class="sent">' + (locked ? 'Lee tu pregunta en la tele. El pulsador se abre en un momento.' : 'Pulsa solo si sabes la respuesta: si fallas, quedas eliminado.') + '</p></section>';
+      } else if (ph === 'buzzAnswer') {
+        if (Z.isBuzzer) {
+          bare = true;
+          body = '<section class="pad" style="--lc:' + lv.color + '"><div class="pad-head"><span class="lvl">¡Respondes tú! · ' + lv.name + '</span>' + tbar + '</div>' +
+            '<div class="pad-grid n' + Z.n + '">' + Array.from({ length: Z.n }, (_, i) => '<button class="pad-btn" data-ans="' + i + '" style="--oc:' + OPT_COLORS[i] + '">' + LETTERS[i] + '</button>').join('') + '</div></section>';
+        } else body = wait('Responde ' + esc(Z.buzzer ? Z.buzzer.name : ''), 'Si falla, queda eliminado.');
+      } else {
+        const L = Z.last || {};
+        if (L.nobody) body = wait('Nadie ha pulsado', 'Siguiente pregunta.');
+        else if (L.id === me.id) body = '<section class="block center result ' + (L.correct ? 'yes' : 'no') + '"><div class="mark">' + (L.correct ? '✓' : '✗') + '</div><h2>' + (L.correct ? '¡Correcto! +100' : 'Eliminado') + '</h2></section>';
+        else body = wait(esc(L.name) + (L.correct ? ' acierta' : ' queda eliminado'), Z.alive ? 'Tú sigues en juego.' : '');
+      }
     } else if (ph === 'karaPrep' || ph === 'karaSing' || ph === 'karaResult') {
       const K = S.kara;
       const meter = '<div class="meter"><i id="lvl"></i></div>';
@@ -301,6 +335,7 @@
     else if (d.swap != null) { send({ t: 'swap', target: d.swap || null }); buzz(30); }
     else if (d.cmd) send({ t: 'cmd', c: d.cmd });
     else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
+    else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.nomic) send({ t: 'karaReady', ok: false });
   });

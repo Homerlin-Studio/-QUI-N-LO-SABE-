@@ -384,3 +384,30 @@ html.phone .sing{padding-top:40px}
 html.phone .cd{font-family:var(--disp);font-size:84px;color:var(--gold);line-height:1;margin:16px 0}
 html.phone .live-lab{font-weight:800;color:var(--muted);margin-top:10px}
 html.phone .live{font-family:var(--disp);font-size:72px;color:#7dff9a;line-height:1.1}
+
+/* =================== BOTÓN ROJO (tele) =================== */
+.buzzp .panel{transition:opacity .3s,transform .3s}
+.buzzp .panel.faded{opacity:.25;transform:scale(.96)}
+.lock{font-weight:900;font-size:24px;padding:6px 16px;border-radius:999px;background:rgba(255,255,255,.1);color:var(--muted)}
+.lock.opened{background:var(--coral);color:#fff;box-shadow:0 0 30px rgba(255,77,94,.8);animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.06)}}
+.opt.picked-bad{background:rgba(255,77,94,.35);box-shadow:0 0 0 4px var(--coral) inset;text-decoration:line-through}
+.ph-buzzReveal .opt.wrong{opacity:.28}
+.ph-buzzReveal .opt.right{background:linear-gradient(180deg,var(--gold),var(--gold2));color:#2a1600;box-shadow:0 0 0 4px #fff inset,0 0 50px rgba(255,210,63,.8)}
+.ph-buzzReveal .opt.right b{background:#2a1600;color:var(--gold)}
+.panels.buzzp{bottom:300px}
+.buzz-timer{position:absolute;left:96px;right:96px;bottom:268px}
+.buzz-timer .bar.big{width:auto;height:14px;margin:0}
+.buzz-banner{position:absolute;left:0;right:0;top:430px;margin:0 auto;width:fit-content;z-index:5;padding:26px 60px;border-radius:999px;white-space:nowrap;
+  font-family:var(--disp);font-size:72px;background:rgba(7,11,30,.92);box-shadow:0 0 0 6px var(--pc,#fff),0 0 80px var(--pc,rgba(255,255,255,.4));animation:zoom .5s cubic-bezier(.2,1.5,.4,1) both}
+.buzz-banner b{font-weight:400;color:var(--pc,#fff)}
+.buzz-banner.ok{box-shadow:0 0 0 6px #7dff9a,0 0 80px rgba(125,255,154,.6)}
+.buzz-banner.bad{box-shadow:0 0 0 6px var(--coral),0 0 80px rgba(255,77,94,.7)}
+
+/* =================== BOTÓN ROJO (móvil) =================== */
+html.phone .red-wrap{flex:1;display:flex;align-items:center;justify-content:center;padding:10px 0}
+html.phone .red-btn{width:min(74vw,42vh);aspect-ratio:1;border:0;border-radius:50%;font-family:var(--disp);font-size:min(13vw,64px);color:#fff;
+  background:radial-gradient(circle at 35% 30%,#ff8a95,#ff2d43 45%,#b3001b 100%);
+  box-shadow:0 14px 0 #6e0010,0 24px 50px rgba(255,45,67,.55),0 0 0 10px rgba(255,255,255,.08);transition:transform .08s,box-shadow .08s}
+html.phone .red-btn:active,html.phone .red-btn.pressed{transform:translateY(10px);box-shadow:0 4px 0 #6e0010,0 10px 30px rgba(255,45,67,.5),0 0 0 10px rgba(255,255,255,.08)}
+html.phone .red-btn.locked{background:radial-gradient(circle at 35% 30%,#8a8fa8,#555a73 50%,#33364a 100%);box-shadow:0 14px 0 #1d1f2b,0 0 0 10px rgba(255,255,255,.05);color:rgba(255,255,255,.7)}

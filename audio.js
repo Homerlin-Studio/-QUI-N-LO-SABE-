@@ -185,6 +185,14 @@
         voice(b, { type: 'sawtooth', midi: 46, t: t + 0.42, dur: 0.35, vol: 0.14, cutoff: 900 });
         voice(b, { type: 'sawtooth', midi: 43, t: t + 0.8, dur: 0.6, vol: 0.14, cutoff: 700 });
         break;
+      case 'buzzer': // pulsador de concurso
+        voice(b, { type: 'sawtooth', midi: 40, t, dur: 0.45, vol: 0.2, cutoff: 1400, q: 3 });
+        voice(b, { type: 'square', midi: 47, t, dur: 0.45, vol: 0.08, cutoff: 1800 });
+        break;
+      case 'open': // se abre el pulsador
+        voice(b, { type: 'triangle', midi: 84, t, dur: 0.12, vol: 0.12, cutoff: 7000 });
+        voice(b, { type: 'triangle', midi: 91, t: t + 0.09, dur: 0.2, vol: 0.12, cutoff: 7000, send: 0.4 });
+        break;
       case 'timeup':
         [0, 0.15].forEach((d) => voice(b, { type: 'square', midi: 69, t: t + d, dur: 0.12, vol: 0.1, cutoff: 3000 }));
         break;

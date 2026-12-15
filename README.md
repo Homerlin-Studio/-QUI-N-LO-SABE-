@@ -8,6 +8,7 @@ Concurso para jugar en casa: la tele hace de plató y cada móvil es un pulsador
 - Mando de la tele: flechas, OK y Atrás (pausa).
 - Rondas: 1 «Todos a una», 2 «¿Quién lo sabe?» (votos), 3 «El duelo» (reto y apuestas), 4 «El panel» (12 casillas, dos sorpresas) y 5 «La final» (escalera).
 - Karaoke (entre la ronda 2 y el duelo; se quita en la sala con «Karaoke: no»): cada concursante canta un fragmento de una canción de dominio público (`songs.js`). La tele pone acompañamiento, letra y notas. El móvil detecta el tono (`pitch.js`) y solo envía la nota y la puntuación, sin grabaciones ni servidor.
+- El botón rojo (antes de la final): una pregunta por nivel; el pulsador se abre primero para Infantil, 2 s después para Medio y 4 s después para Experto. Quien pulsa responde: acierto +100, fallo = eliminado (rebote para el resto). El último en pie gana 300.
 - Ensayo de canciones: `?tv=1&ensayo=1` reproduce cada canción con la melodía guía y permite activarla o quitarla del juego en esa tele. Las marcadas «por revisar» se transcribieron de memoria.
 - Móvil: solo botones A/B/C/D grandes; la pregunta se lee en la tele.
 - Banco: 64 huecos × 3 niveles = 192 preguntas (questions.js).

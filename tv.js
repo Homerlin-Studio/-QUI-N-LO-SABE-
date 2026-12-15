@@ -22,7 +22,7 @@
   };
   try { G.karaOn = localStorage.getItem('qls-kara') !== 'off'; } catch (e) {}
   // Orden de las rondas (el karaoke va entre el «¿Quién lo sabe?» y el duelo).
-  const order = () => G.karaOn ? [1, 2, 6, 3, 4, 5] : [1, 2, 3, 4, 5];
+  const order = () => G.karaOn ? [1, 2, 6, 3, 4, 7, 5] : [1, 2, 3, 4, 7, 5];
   const roundNo = () => Math.max(1, order().indexOf(G.round) + 1);
 
   // ---------- Canciones ----------
@@ -121,7 +121,9 @@
     const p = byCid(cid);
     if (!p) return;
     const D = G.duel, B = G.board, K = G.kara;
-    if (m.t === 'answer') answer(p, m.choice);
+    if (m.t === 'answer' && G.phase === 'buzzAnswer') { if (G.buzz && p.id === G.buzz.buzzer && !G.paused) buzzJudge(m.choice); }
+    else if (m.t === 'buzz') onBuzz(p);
+    else if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
     else if (m.t === 'cmd' && p === host()) command(m.c);
@@ -162,11 +164,14 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
     else if (phase === 'karaSing') A.music(null);
+    else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
+    else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
+    else if (phase === 'buzzWinner') { A.music(null); A.sfx('win'); }
     else if (phase === 'karaResult') { A.music(null); A.sfx('reveal'); A.sfx(G.kara && G.kara.score >= 150 ? 'right' : 'wrong'); }
     else if (phase === 'final') { A.music(null); A.sfx('win'); setTimeout(() => { if (G.phase === 'final') A.music('party'); }, 3600); }
     else if (music[phase]) A.music(music[phase]);
@@ -174,7 +179,7 @@
   function unlockAudio() {
     if (A.unlocked) return;
     A.init();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
@@ -187,6 +192,7 @@
     } else {
       G.paused = false; G.phaseEnd = Date.now() + G.pauseLeft;
       if (G.cur && G.cur.pausedAt) for (const l in G.cur.levels) G.cur.levels[l].deadline += Date.now() - G.cur.pausedAt;
+      if (G.cur && G.cur.pausedAt && G.cur.open) for (const l in G.cur.open) G.cur.open[l] += Date.now() - G.cur.pausedAt;
       if (G.phase === 'karaSing') { G.onEnd = null; return karaStart(); }
     }
     focusIndex = 0; render(); sync();
@@ -205,11 +211,11 @@
     if (!G.players.length) return;
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
-    G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null;
+    G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null; G.buzz = null;
     startRound(order()[0]);
   }
   function toLobby() {
-    G.paused = false; G.cur = null; G.round = 0; G.duel = null; G.board = null; G.ladder = null; G.kara = null;
+    G.paused = false; G.cur = null; G.round = 0; G.duel = null; G.board = null; G.ladder = null; G.kara = null; G.buzz = null;
     A.karaokeStop();
     G.players = G.players.filter((p) => p.online);
     G.players.forEach((p) => { p.score = 0; p.last = null; });
@@ -222,6 +228,8 @@
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
     if (r === 5) setupLadder();
+    if (r === 7 && online().length < 2) return startRound(5);
+    if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
     setPhase('intro', 7000, roundStep);
   }
@@ -235,6 +243,7 @@
     } else if (r === 3) duelNext();
     else if (r === 4) boardNext();
     else if (r === 6) karaNext();
+    else if (r === 7) buzzNext();
     else ladderNext();
   }
   function roundEnd() {
@@ -463,6 +472,59 @@
     }
   }
 
+  // ---------- Ronda del botón rojo ----------
+  // Una pregunta por nivel; el pulsador se abre antes para los niveles más fáciles.
+  const BUZZ_GAP = 2000, BUZZ_READY = 1500;
+  const aliveP = () => G.buzz.alive.map(byId).filter((p) => p && p.online);
+  function buzzNext() {
+    const Z = G.buzz;
+    Z.alive = aliveP().map((p) => p.id);
+    if (Z.alive.length <= 1 || Z.q >= 15) return buzzEnd();
+    Z.q++; G.qIndex = Z.q;
+    prepare(deck.take(), Z.alive);
+    buzzOpen();
+  }
+  function buzzOpen() {
+    const Z = G.buzz, now = Date.now();
+    const ls = LEVEL_ORDER.filter((l) => G.cur.levels[l] && aliveP().some((p) => p.level === l));
+    G.cur.open = {};
+    ls.forEach((l, k) => { G.cur.open[l] = now + BUZZ_READY + k * BUZZ_GAP; });
+    Z.buzzer = null; G.cur.opened = {};
+    setPhase('buzz', BUZZ_READY + (ls.length - 1) * BUZZ_GAP + 12000, buzzNobody);
+  }
+  function onBuzz(p) {
+    const Z = G.buzz;
+    if (G.phase !== 'buzz' || G.paused || !Z || !Z.alive.includes(p.id)) return;
+    const at = G.cur.open && G.cur.open[p.level];
+    if (!at || Date.now() < at) return;
+    G.onEnd = null; Z.buzzer = p.id; p.answer = null;
+    setPhase('buzzAnswer', 8000, () => buzzJudge(null));
+  }
+  function buzzJudge(choice) {
+    const Z = G.buzz, p = byId(Z.buzzer);
+    G.onEnd = null;
+    if (!p) return buzzNext();
+    const L = G.cur.levels[p.level];
+    const ok = typeof choice === 'number' && choice === L.correct;
+    Z.last = { id: p.id, level: p.level, choice: typeof choice === 'number' ? choice : null, correct: ok };
+    if (ok) p.score += 100;
+    else { Z.alive = Z.alive.filter((id) => id !== p.id); Z.out.push(p.id); }
+    G.anyRight = ok;
+    const rebound = !ok && aliveP().length > 1 && aliveP().some((x) => G.cur.levels[x.level]);
+    setPhase('buzzReveal', 5000, rebound ? buzzOpen : buzzNext);
+  }
+  function buzzNobody() {
+    G.buzz.last = { nobody: true }; G.buzz.buzzer = null; G.anyRight = false;
+    setPhase('buzzReveal', 5500, buzzNext);
+  }
+  function buzzEnd() {
+    const Z = G.buzz, w = aliveP();
+    Z.bonus = w.length === 1 ? 300 : w.length ? 150 : 0;
+    w.forEach((p) => { p.score += Z.bonus; });
+    Z.winners = w.map((p) => p.id); G.cur = null;
+    setPhase('buzzWinner', 8000, roundEnd);
+  }
+
   // ---------- Modo ensayo: escuchar cada canción con la melodía guía ----------
   let ensayoFocus = 0;
   function ensayoPlay(id) {
@@ -503,6 +565,15 @@
       players: G.players.map((x) => ({ id: x.id, name: x.name, color: x.color, online: x.online, score: x.score }))
     };
     v.roundNo = roundNo(); v.roundsTotal = order().length;
+    const Z = G.buzz;
+    if (Z && G.round === 7) {
+      const bz = byId(Z.buzzer);
+      v.bz = { alive: Z.alive.includes(p.id), level: p.level, buzzer: mini(bz), isBuzzer: p.id === Z.buzzer, remain: remaining() };
+      if (G.cur && G.cur.open && G.cur.open[p.level]) v.bz.openIn = G.paused ? null : G.cur.open[p.level] - Date.now();
+      if (G.phase === 'buzzAnswer' && p.id === Z.buzzer && G.cur) v.bz.n = G.cur.levels[p.level].options.length;
+      if (G.phase === 'buzzReveal' && Z.last) { const lp = byId(Z.last.id); v.bz.last = Object.assign({}, Z.last, { name: lp ? lp.name : '' }); }
+      if (G.phase === 'buzzWinner') { v.bz.winners = Z.winners.map((id) => mini(byId(id))); v.bz.bonus = Z.bonus; }
+    }
     if (G.phase === 'intro') { v.roundName = ROUNDS[G.round].name; v.rule = ROUNDS[G.round].rule; }
     const K = G.kara;
     if (K && G.round === 6 && K.singer) {
@@ -582,6 +653,13 @@
         }
       } else if (mode === 'lobby') status = '<span class="lvl" style="--lc:' + LEVELS[p.level].color + '">' + LEVELS[p.level].name + '</span>';
       else if (mode === 'boardPick' && B && p.id === B.chooser) status = '<b class="gold">Elige casilla</b>';
+      else if (G.round === 7 && G.buzz && ['buzz', 'buzzAnswer', 'buzzReveal', 'buzzWinner'].includes(mode)) {
+        const Z = G.buzz;
+        if (Z.out.includes(p.id)) { dim = true; status = '<b class="bad">Eliminado</b>'; }
+        else if (p.id === Z.buzzer && mode === 'buzzAnswer') status = '<b class="gold">Responde</b>';
+        else if (mode === 'buzzWinner') status = Z.winners.includes(p.id) ? '<b class="ok">+' + Z.bonus + '</b>' : '';
+        else status = '<span>' + (LEVELS[p.level] ? LEVELS[p.level].name : '') + '</span>';
+      }
       else if (mode === 'karaPrep' && G.kara) {
         const r = G.kara.results.find((x) => x.id === p.id);
         status = p.id === G.kara.singer ? '<b class="gold">Al micro</b>' : r ? '<b class="ok">+' + r.score + '</b>' : '<span>Espera turno</span>';
@@ -602,6 +680,7 @@
     else if (G.round === 3 && G.duel) info = 'Duelo ' + Math.min(G.duel.n + (G.phase === 'duelResult' ? 0 : 1), G.duel.total) + ' de ' + G.duel.total + (G.phase === 'question' || G.phase === 'reveal' ? ' · Pregunta ' + Math.min(G.duel.q + 1, 3) + ' de 3' : '');
     else if (G.round === 4 && G.board) info = 'Quedan ' + G.board.cells.filter((c) => !c.used).length + ' casillas';
     else if (G.round === 5) info = 'Pregunta ' + Math.max(1, G.qIndex + (G.phase === 'question' ? 1 : 0));
+    else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
     else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
     if (G.ensayo) return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ensayo de canciones</div></header>';
     return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ronda ' + roundNo() + ' · ' + R.name +
@@ -629,6 +708,30 @@
           return '<li class="opt' + st + '" style="--oc:' + OPT_COLORS[i] + '"><b>' + LETTERS[i] + '</b><span>' + esc(o) + '</span></li>';
         }).join('') + '</ul>' + (ph === 'question' ? '<div class="bar"><i data-timer="' + l + '"></i></div>' : '') + '</article>';
     }).join('') + '</div>' + atriles(ph);
+  }
+
+  function renderBuzz(ph) {
+    const Z = G.buzz, ls = Object.keys(G.cur.levels), bz = byId(Z.buzzer), last = Z.last || {};
+    let banner = '';
+    if (ph === 'buzzAnswer' && bz) banner = '<div class="buzz-banner" style="--pc:' + bz.color + '">Responde <b>' + esc(bz.name) + '</b></div>';
+    if (ph === 'buzzReveal') {
+      const lp = byId(last.id);
+      banner = last.nobody ? '<div class="buzz-banner">Nadie ha pulsado</div>' :
+        '<div class="buzz-banner ' + (last.correct ? 'ok' : 'bad') + '" style="--pc:' + (lp ? lp.color : '#fff') + '"><b>' + esc(lp ? lp.name : '') + '</b> ' + (last.correct ? 'acierta · +100' : (last.choice === null ? 'no responde' : 'falla') + ' · eliminado') + '</div>';
+    }
+    return topbar() + '<div class="cat-chip">' + esc(G.cur.cat) + '</div><div class="panels n' + ls.length + ' buzzp">' + ls.map((l) => {
+      const L = G.cur.levels[l];
+      const active = ph === 'buzzAnswer' ? (bz && bz.level === l) : ph === 'buzzReveal' && !last.nobody ? last.level === l : true;
+      const showRight = ph === 'buzzReveal' && (last.nobody || (last.correct && last.level === l));
+      return '<article class="panel' + (active ? '' : ' faded') + '" style="--lc:' + LEVELS[l].color + '"><div class="panel-head"><span class="lvl">' + LEVELS[l].name + '</span>' +
+        (ph === 'buzz' ? '<span class="lock" data-open="' + l + '"></span>' : '') + '</div>' +
+        '<h2 class="qtext">' + esc(L.text) + '</h2><ul class="opts">' + L.options.map((o, i) => {
+          let st = '';
+          if (showRight) st = i === L.correct ? ' right' : ' wrong';
+          else if (ph === 'buzzReveal' && last.level === l && last.choice === i) st = ' picked-bad';
+          return '<li class="opt' + st + '" style="--oc:' + OPT_COLORS[i] + '"><b>' + LETTERS[i] + '</b><span>' + esc(o) + '</span></li>';
+        }).join('') + '</ul></article>';
+    }).join('') + '</div>' + banner + '<div class="buzz-timer">' + (ph !== 'buzzReveal' ? timerBar() : '') + '</div>' + atriles(ph);
   }
 
   function render() {
@@ -686,6 +789,13 @@
           B.cells.map((c, i) => '<div class="cell' + (c.used ? ' used' : '') + (i === B.cell ? ' last' : '') + '">' + (c.used ? '' : c.value) + '</div>').join('') + '</div>' +
           '<div class="board-timer">' + timerBar() + '</div>' + atriles(ph);
       }
+    } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal') {
+      h = renderBuzz(ph);
+    } else if (ph === 'buzzWinner') {
+      const Z = G.buzz, w = Z.winners.map(byId).filter(Boolean);
+      h = topbar() + '<div class="center-stage"><div class="cat-label">' + (w.length === 1 ? 'Último en pie' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 1 ? ' small' : '') + '">' +
+        (w.length ? w.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') : 'Nadie') + '</div>' +
+        (Z.bonus ? '<div class="kara-score">+' + Z.bonus + '</div>' : '') + '</div>' + atriles('buzzWinner');
     } else if (ph === 'ensayo') {
       h = topbar() + '<div class="ensayo"><p class="ensayo-note">Escucha cada canción con la melodía guía. Las marcadas «por revisar» se transcribieron de memoria: actívalas solo si suenan bien.</p><div class="song-grid">' +
         QLS_SONGS.list.map((s) => '<div class="song-row' + (songOn(s) ? ' on' : '') + '"><div class="song-t"><b>' + esc(s.t) + '</b><small>' + esc(s.a) + (s.rev ? ' · <em>por revisar</em>' : '') + '</small></div>' +
@@ -732,7 +842,7 @@
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '');
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
@@ -760,6 +870,13 @@
       frac = Math.max(0, Math.min(1, frac));
       el.style.width = (frac * 100).toFixed(1) + '%';
       el.parentElement.classList.toggle('hurry', frac < 0.3);
+    });
+    stage.querySelectorAll('[data-open]').forEach((el) => {
+      const at = G.cur && G.cur.open && G.cur.open[el.dataset.open];
+      const left = at ? at - (G.paused && G.cur.pausedAt ? G.cur.pausedAt : Date.now()) : 0;
+      el.textContent = left > 0 ? 'Se abre en ' + Math.ceil(left / 1000) : '¡Pulsador abierto!';
+      el.classList.toggle('opened', left <= 0);
+      if (left <= 0 && G.cur.opened && !G.cur.opened[el.dataset.open] && !G.paused) { G.cur.opened[el.dataset.open] = 1; A.sfx('open'); }
     });
     stage.querySelectorAll('[data-secs]').forEach((el) => {
       const L = G.cur && G.cur.levels[el.dataset.secs];
