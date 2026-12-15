@@ -479,8 +479,9 @@
           : '<h2 class="huge">Activa el sensor</h2>' + tbar + (r === 'no' ? '<p class="warn-t">No he podido usar el sensor de movimiento. Prueba otra vez.</p>' : '') +
             '<button class="big go" data-sense="1">Activar sensor</button><p class="muted">Solo se usa el movimiento del móvil durante esta prueba.</p>') +
         '<p class="muted">Agárralo con firmeza o con la correa: no lo sueltes.</p></section>';
-    } else if (ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
+    } else if (ph === 'statCount' || ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
       const St = S.stat || {};
+      if (ph === 'statCount') body = '<section class="block center"><div class="kicker">Las estatuas</div><h2 class="huge stat-count-ph">' + (St.count || '') + '</h2><p>¡Prepárate para bailar!</p></section>'; else
       if (ph === 'statWinner') body = wait((St.winners || []).some((w) => w.id === me.id) ? '¡Sigues en pie! +' + St.bonus : 'Fin de las estatuas', (St.winners || []).map((w) => esc(w.name)).join(', '));
       else if (!St.alive) body = wait('Eliminado', St.why === 'sin sensor' ? 'Tu móvil no tiene sensor de movimiento disponible.' : St.why === 'dejó de bailar' ? 'Te quedaste quieto con música.' : 'Te moviste cuando se paró la música.');
       else if (ph === 'statResult') body = wait('¡Sigues en pie!', (St.moved && St.moved.length ? 'Fuera: ' + St.moved.map(esc).join(', ') : 'Nadie se ha movido.'));

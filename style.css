@@ -516,3 +516,7 @@ html.phone #acv{width:min(94vw,64vh);height:auto;border-radius:22px}
 .eco-dots i.bad{background:var(--coral);border-color:#ffc2c8;box-shadow:0 0 40px rgba(255,77,94,.8)}
 .eco-dots.ph{gap:12px;margin:18px 0}
 .eco-dots.ph i{width:34px;height:34px;border-width:3px}
+
+/* Estatuas: cuenta atrás inicial */
+.stat-count{font-family:var(--disp);font-size:320px;line-height:1;color:var(--gold);text-shadow:0 10px 0 var(--coral2),0 0 120px rgba(255,210,63,.6);animation:zoom .5s cubic-bezier(.2,1.5,.4,1) both}
+.stat-count-ph{font-size:140px;color:var(--gold)}

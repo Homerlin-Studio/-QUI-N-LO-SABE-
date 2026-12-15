@@ -199,6 +199,7 @@
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
     else if (phase === 'buzzWinner' || phase === 'statWinner') { A.music(null); A.sfx('win'); }
     else if (phase === 'statFreeze') { A.music(null); A.sfx('freeze'); }
+    else if (phase === 'statCount') { A.music(null); A.sfx('tick'); }
     else if (phase === 'statResult' || phase === 'pulsoEnd') A.music(null);
     else if (phase === 'pulsoResult') { A.music(null); A.sfx('intro'); }
     else if (phase === 'karaResult') { A.music(null); A.sfx('reveal'); A.sfx(G.kara && G.kara.score >= 150 ? 'right' : 'wrong'); }
@@ -606,7 +607,10 @@
   function statStart(ready) {
     G.stat = { alive: ready.slice(), out: [], stop: 0, margin: 1000, freezeAt: 0, lastMove: {}, warned: {}, pend: [], flash: null, winners: [], bonus: 0, why: {} };
     online().forEach((p) => { if (!ready.includes(p.id)) { G.stat.out.push(p.id); G.stat.why[p.id] = 'sin sensor'; } });
-    statDance();
+    // Cuenta atrás 3, 2, 1 antes del primer baile para que todos estén atentos.
+    G.stat.count = 3;
+    const tick = () => { if (G.stat.count <= 1) { G.stat.count = 0; return statDance(); } G.stat.count--; setPhase('statCount', 1000, tick); };
+    setPhase('statCount', 1000, tick);
   }
   const statAlive = () => G.stat.alive.map(byId).filter((p) => p && p.online);
   function statDance() {
@@ -1011,7 +1015,7 @@
     if (G.sense && (G.round === 8 || G.round === 9)) {
       v.sense = { kind: G.sense.kind, ready: G.sense.ready[p.id] || null, remain: remaining() };
       const S = G.stat, P = G.pulso;
-      if (S && G.round === 8) v.stat = { alive: S.alive.includes(p.id), why: S.why[p.id] || null, stop: S.stop, winners: S.winners.map((id) => mini(byId(id))), bonus: S.bonus, moved: (S.lastMoved || []).map((id) => (byId(id) || {}).name) };
+      if (S && G.round === 8) v.stat = { count: S.count, alive: S.alive.includes(p.id), why: S.why[p.id] || null, stop: S.stop, winners: S.winners.map((id) => mini(byId(id))), bonus: S.bonus, moved: (S.lastMoved || []).map((id) => (byId(id) || {}).name) };
       if (P && G.round === 9) v.pulso = { playing: P.players.includes(p.id), remain: remaining(), res: P.scores[p.id] || null };
     }
     const Z = G.buzz;
@@ -1400,10 +1404,11 @@
       const R = ROUNDS[G.round];
       h = topbar() + '<div class="center-stage"><div class="cat-label">' + R.name + '</div><div class="cat-big small">' + (G.round === 8 ? '¡A bailar!' : 'Pulso firme') + '</div>' +
         '<p>Pulsa <b>Activar sensor</b> en tu móvil y sujétalo bien con la mano.</p>' + timerBar() + '</div>' + atriles('sensePrep');
-    } else if (ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
+    } else if (ph === 'statCount' || ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
       const S = G.stat;
       let mid = '';
-      if (ph === 'statDance') mid = '<div class="stat-word dance">¡A bailar!</div><p class="stat-sub">Si te quedas quieto con música, quedas eliminado</p>';
+      if (ph === 'statCount') mid = '<div class="cat-label">¡Preparados!</div><div class="stat-count">' + S.count + '</div><p class="stat-sub">Con música, a bailar. Sin música, ¡quietos!</p>';
+      else if (ph === 'statDance') mid = '<div class="stat-word dance">¡A bailar!</div><p class="stat-sub">Si te quedas quieto con música, quedas eliminado</p>';
       else if (ph === 'statFreeze') mid = '<div class="stat-word freeze">¡Quietos!</div>' + timerBar();
       else if (ph === 'statResult') {
         const m = (S.lastMoved || []).map(byId).filter(Boolean);
@@ -1493,7 +1498,7 @@
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '');
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop + '.' + (G.stat.count || 0) : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
