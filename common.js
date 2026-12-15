@@ -20,6 +20,10 @@ window.QLS = {
     7: { name: 'El botón rojo', rule: 'Un solo pulsador. Se abre primero para Infantil, luego para Medio y luego para Experto. Quien pulsa responde: si acierta suma 100 y si falla queda eliminado. El último en pie gana 300.' },
     8: { name: 'Las estatuas', rule: 'Baila con el móvil en la mano mientras suena la música. Cuando se pare, ¡quieto como una estatua! Quien se mueva, o deje de bailar con música, queda eliminado. El último en pie gana 300.' },
     9: { name: 'Pulso de cirujano', rule: 'Mantén la bola en el centro de la pantalla del móvil inclinándolo con cuidado. Cuidado con los terremotos. Cuanto más tiempo en el centro, más puntos: hasta 300.' },
+    10: { name: 'Tararéalo', rule: 'Por turnos, uno recibe una canción secreta en el móvil y la tararea sin letra. Los demás eligen cuál es: acertar vale hasta 150. El que tararea gana 60 por cada acierto, pero si nadie la adivina pierde 100.' },
+    11: { name: 'El eco', rule: 'La tele toca una melodía y todos la repetís cantando a la vez, con el móvil cerca de la boca. Quien desafina queda eliminado. Cada vez es una nota más larga. El último en pie gana 300.' },
+    12: { name: 'Aguanta la nota', rule: 'Suena una nota: cántala y mantenla sin desafinar todo lo que puedas. Da igual la octava. Quien más aguante gana 300.' },
+    13: { name: 'El ascensor', rule: 'Tu voz mueve la bola: más aguda, sube; más grave, baja; en silencio, cae. Cruza los agujeros de los muros sin chocar. Quien llegue antes a la meta gana 300.' },
     5: { name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.' }
   },
   esc(s) {

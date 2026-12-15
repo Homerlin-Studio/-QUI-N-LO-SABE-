@@ -438,6 +438,7 @@ html.phone .red-btn.locked{background:radial-gradient(circle at 35% 30%,#8a8fa8,
 .arenas.n5,.arenas.n6,.arenas.n7,.arenas.n8{gap:6px 40px}
 .arenas.n5 .arena,.arenas.n6 .arena,.arenas.n7 .arena,.arenas.n8 .arena{font-size:24px}
 .pulso-res h1{text-align:center}
+.pulso-res .rank .pts{white-space:nowrap}
 
 /* =================== ESTATUAS Y PULSO (móvil) =================== */
 html.phone .stat-ph{flex:1;min-height:calc(100vh - 110px);display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:30px;position:relative}
@@ -456,3 +457,31 @@ html.phone .ppct{font-family:var(--disp);font-size:56px;color:#7dff9a;line-heigh
 #spotify-box.ens{top:auto;bottom:24px;left:auto;right:96px;transform:none}
 html.phone .sel,html.phone .out{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:14px;border:2px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff}
 html.phone .out{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+
+/* =================== RETOS DE VOZ =================== */
+.hum-head{position:absolute;left:96px;right:96px;top:150px;text-align:center;font-family:var(--disp);font-size:56px;color:#fff}
+.hum-head .tag{font-size:56px}
+.panels.hum-panel{top:250px}
+.hum-panel .panel{justify-content:center}
+.hum-panel .opts{margin:auto 0}
+.hum-panel .opt span small{display:block;font-size:.55em;font-weight:700;color:var(--muted);margin-top:4px}
+.hum-panel .bar{margin-top:30px}
+.eco-dots{display:flex;gap:26px;justify-content:center;margin:40px 0 10px}
+.eco-dots i{width:70px;height:70px;border-radius:50%;background:rgba(255,255,255,.12);border:4px solid rgba(255,255,255,.25);transition:transform .12s,background .12s}
+.eco-dots i.on{background:var(--gold);border-color:#fff;transform:scale(1.35);box-shadow:0 0 50px rgba(255,210,63,.9)}
+.eco-dots.sing i.on{background:#22e0d0;box-shadow:0 0 50px rgba(34,224,208,.9)}
+.ph-ecoSing .stat-word{font-size:180px}
+.nota-bars{position:absolute;left:140px;right:140px;top:280px;bottom:120px;display:flex;flex-direction:column;justify-content:center;gap:22px}
+.nbar{display:grid;grid-template-columns:260px minmax(0,1fr) 170px;align-items:center;gap:24px;font-size:40px;font-weight:900;color:var(--pc)}
+.nbar .track{height:54px;border-radius:14px;background:rgba(255,255,255,.08);overflow:hidden}
+.nbar .track i{display:block;height:100%;width:0;border-radius:inherit;background:color-mix(in srgb,var(--pc) 45%,transparent);transition:width .25s linear}
+.nbar .track i.on{background:var(--pc);box-shadow:0 0 30px var(--pc)}
+.nbar .secs{color:#fff;text-align:right;font-family:var(--disp)}
+#ascCv{position:absolute;left:80px;top:250px;width:1760px}
+html.phone .hum-card .huge{font-size:40px;color:var(--gold)}
+html.phone .nst{font-family:var(--disp);font-size:40px;color:var(--muted)}
+html.phone .nst.on{color:#7dff9a}
+html.phone .huge.cal{font-size:30px;min-height:3em}
+html.phone .huge.cal b{color:var(--gold)}
+html.phone .asc-ph{display:flex;flex-direction:column;align-items:center;gap:8px}
+html.phone #acv{width:min(94vw,64vh);height:auto;border-radius:22px}

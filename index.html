@@ -43,7 +43,7 @@
 <script>
   (function () {
     var V = '?v=8'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
-    var list = /[?&]grabar/.test(location.search) ? ['songs.js' + V, 'pitch.js' + V, 'audio.js' + V, 'grabar.js' + V] : window.QLS_MODE === 'tv' ? ['vendor/qrcode.js', 'questions.js' + V, 'songs.js' + V, 'audio.js' + V, 'tv.js' + V] : ['songs.js' + V, 'pitch.js' + V, 'phone.js' + V];
+    var list = /[?&]grabar/.test(location.search) ? ['songs.js' + V, 'pitch.js' + V, 'audio.js' + V, 'grabar.js' + V] : window.QLS_MODE === 'tv' ? ['vendor/qrcode.js', 'questions.js' + V, 'songs.js' + V, 'hums.js' + V, 'audio.js' + V, 'tv.js' + V] : ['songs.js' + V, 'pitch.js' + V, 'phone.js' + V];
     (function next() {
       var src = list.shift(); if (!src) return;
       var s = document.createElement('script'); s.src = src; s.onload = next; document.body.appendChild(s);

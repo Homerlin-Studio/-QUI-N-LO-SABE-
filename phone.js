@@ -49,6 +49,7 @@
     const lv = P.rms(mic.buf);
     const meter = document.getElementById('lvl');
     if (meter) meter.style.width = Math.min(100, Math.round(lv * 900)) + '%';
+    voiceTick(lv);
     if (!sing) return;
     const song = sing.song, s = (Date.now() - sing.t0) / 1000 - song.countIn * song.spb;
     const f = s >= -0.3 && lv > 0.006 ? P.yin(mic.buf, mic.ctx.sampleRate) : null;
@@ -66,7 +67,7 @@
   setInterval(micTick, 50);
   function karaState(prev) {
     const K = S.kara;
-    if (S.round !== 6 || !K) { micOff(); readySent = null; return; }
+    if (S.round !== 6 || !K) { if (![11, 12, 13].includes(S.round)) micOff(); readySent = null; return; }
     if (S.phase === 'karaPrep') deadlineFor(K.remain, 25000);
     if (!K.isSinger) { if (sing) sing = null; return; }
     if (S.phase === 'karaPrep' && mic && readySent !== K.singer.id + K.song) { readySent = K.singer.id + K.song; send({ t: 'karaReady', ok: true }); }
@@ -76,6 +77,124 @@
     }
     if (S.phase !== 'karaSing' && sing && sing.sent) sing = null;
   }
+
+  // ---------- Retos de voz: eco, nota aguantada y ascensor ----------
+  let micSentFor = null, eco = null, nota = null, asc = null, cal = null;
+  function voiceState() {
+    if (S.phase === 'micPrep' && S.mic) {
+      deadlineFor(S.mic.remain, 25000);
+      const key = S.round + ':' + S.mic.kind;
+      if (mic && micSentFor !== key && S.mic.ready !== 'ok') { micSentFor = key; send({ t: 'micReady', ok: true }); }
+    }
+    const E = S.eco;
+    if (S.phase === 'ecoSing' && E && E.melody && E.startIn != null && (!eco || eco.take !== E.take)) {
+      const song = { notes: E.melody.map((m, i) => ({ m, t: i * E.spb, d: E.spb })), dur: E.melody.length * E.spb };
+      eco = { take: E.take, t0: Date.now() + E.startIn + E.count * E.spb * 1000, song, scorer: new P.Scorer(song), sent: !!E.sent, n: E.melody.length };
+    }
+    if (S.phase !== 'ecoSing' && eco && eco.sent) eco = null;
+    const N = S.nota;
+    if (S.phase === 'notaSing' && N && N.playing && N.startIn != null && (!nota || nota.take !== N.take)) {
+      nota = { take: N.take, target: N.target, t0: Date.now() + N.startIn, max: N.max / 1000, started: false, secs: 0, off: 0, last: 0, sent: 0, done: !!N.done, on: false };
+    }
+    if (S.phase !== 'notaSing') nota = null;
+    const Q = S.asc;
+    if (S.phase === 'ascCal' && Q && Q.playing && !cal) cal = { start: Date.now(), end: Date.now() + Q.calEnd, lo: [], hi: [] };
+    if (S.phase === 'ascPlay' && Q && Q.playing && Q.walls && (!asc || asc.take !== Q.take)) {
+      const r = calRange();
+      asc = { take: Q.take, walls: Q.walls, hole: Q.hole, L: Q.L, t0: Date.now() + Q.startIn, max: Q.max / 1000, x: 0, y: 0.3, target: null, b: false, done: !!Q.done, last: performance.now(), sent: 0, lo: r.lo, hi: r.hi, time: null };
+    }
+    if (S.round !== 13 || S.phase === 'ascResult') { asc = null; cal = null; }
+  }
+  const pct = (a, q) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(q * b.length))]; };
+  function calRange() {
+    let lo = cal && cal.lo.length >= 5 ? pct(cal.lo, 0.5) : null, hi = cal && cal.hi.length >= 5 ? pct(cal.hi, 0.5) : null;
+    if (lo == null) lo = profile.level === 'i' ? 57 : 50;
+    if (hi == null || hi < lo + 5) hi = lo + 8; // si el registro es muy corto, se amplía para que se pueda jugar
+    return { lo: lo + 0.5, hi: hi - 0.5 };
+  }
+  function calStep() { if (!cal) return 0; const f = (Date.now() - cal.start) / Math.max(1, cal.end - cal.start); return f < 0.08 ? 0 : f < 0.46 ? 1 : f < 0.54 ? 0 : f < 0.95 ? 2 : 3; }
+  // Se llama 20 veces por segundo desde el bucle del micrófono.
+  function voiceTick(lv) {
+    if (!mic || !S) return;
+    const now = Date.now();
+    const pitchNow = () => (lv > 0.006 ? P.yin(mic.buf, mic.ctx.sampleRate) : null);
+    if (eco && !eco.sent && S.phase === 'ecoSing') {
+      const s = (now - eco.t0) / 1000, f = s >= -0.3 && s <= eco.song.dur + 0.3 ? pitchNow() : null;
+      eco.scorer.push(s, f, lv);
+      const cd = document.getElementById('ecd');
+      if (cd) { const c = Math.ceil(-s / (eco.song.dur / eco.n)); cd.textContent = s < 0 ? (c > 0 ? c : '') : s > eco.song.dur ? '¡Hecho!' : '¡Canta!'; }
+      const live = document.getElementById('live');
+      if (live && eco.scorer.live.length) live.textContent = Math.round(100 * eco.scorer.live.reduce((a, b) => a + b, 0) / eco.scorer.live.length) + ' %';
+      if (s > eco.song.dur + 0.4) { eco.sent = true; send({ t: 'ecoScore', take: eco.take, pct: Math.round(eco.scorer.pct() * 1000) / 1000 }); render(); }
+    }
+    if (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0) {
+      const f = pitchNow(), dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
+      const on = !!f && lv > 0.012 && P.fold(P.toMidi(f), nota.target) <= 1.0;
+      nota.on = on;
+      const t = (now - nota.t0) / 1000;
+      if (!nota.started) { if (on) nota.started = true; else if (t > 5) nota.done = true; }
+      else if (on) { nota.secs += dt; nota.off = 0; } else { nota.off += dt; if (nota.off > 0.5) nota.done = true; }
+      if (nota.secs >= nota.max) nota.done = true;
+      if (now - nota.sent > 250 || nota.done) { nota.sent = now; send({ t: 'notaLive', take: nota.take, secs: Math.round(nota.secs * 10) / 10, on }); }
+      if (nota.done) { send({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
+      const el = document.getElementById('nsecs'); if (el) el.textContent = nota.secs.toFixed(1).replace('.', ',') + ' s';
+      const st = document.getElementById('nst'); if (st) { st.textContent = !nota.started ? '¡Canta la nota!' : on ? '¡Aguanta!' : '¡Que se escapa!'; st.className = 'nst ' + (on ? 'on' : ''); }
+    }
+    if (cal && S.phase === 'ascCal') {
+      const k = calStep(), f = k === 1 || k === 2 ? pitchNow() : null;
+      if (f) (k === 1 ? cal.lo : cal.hi).push(P.toMidi(f));
+      const el = document.getElementById('calt');
+      if (el) el.innerHTML = k === 1 ? 'Canta tu nota más <b>GRAVE</b>: «ooo…»' : k === 2 ? 'Ahora tu nota más <b>AGUDA</b>: «iii…»' : k === 3 ? '¡Listo!' : 'Prepárate…';
+    }
+    if (asc && S.phase === 'ascPlay') {
+      const f = pitchNow();
+      asc.target = f && lv > 0.012 ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
+    }
+  }
+  // El ascensor: la bola avanza sola; los muros la frenan si no está a la altura del agujero.
+  function ascLoop() {
+    requestAnimationFrame(ascLoop);
+    if (!asc) return;
+    const nowP = performance.now(), dt = Math.min(0.05, (nowP - asc.last) / 1000); asc.last = nowP;
+    const now = Date.now();
+    if (S && S.phase === 'ascPlay' && !S.paused && now >= asc.t0 && !asc.done) {
+      const RX = 0.12, RY = 0.05, WT = 0.08, V = 0.6;
+      if (asc.target != null) asc.y += (asc.target - asc.y) * Math.min(1, dt * 7); else asc.y -= 0.3 * dt;
+      asc.y = Math.max(0, Math.min(1, asc.y));
+      const w = asc.walls.find((q) => q.x + WT > asc.x - RX);
+      let nx = asc.x + V * dt; asc.b = false;
+      if (w) {
+        const lo = w.c - asc.hole / 2 + RY, hi = w.c + asc.hole / 2 - RY, inHole = asc.y >= lo && asc.y <= hi;
+        const front = w.x - WT - RX;
+        if (asc.x <= front && nx > front && !inHole) { nx = front; asc.b = true; }
+        if (asc.x > front && asc.x < w.x + WT + RX) asc.y = Math.max(lo, Math.min(hi, asc.y)); // dentro del agujero no se puede salir
+      }
+      asc.x = Math.min(asc.L, nx);
+      const t = (now - asc.t0) / 1000;
+      if (asc.x >= asc.L) { asc.done = true; asc.time = t; send({ t: 'ascDone', take: asc.take, time: Math.round(t * 100) / 100, x: asc.L }); buzz([80, 60, 80]); render(); }
+      else if (t >= asc.max) { asc.done = true; send({ t: 'ascDone', take: asc.take, time: null, x: Math.round(asc.x * 100) / 100 }); render(); }
+      if (nowP - asc.sent > 120) { asc.sent = nowP; send({ t: 'asc', take: asc.take, x: Math.round(asc.x * 100) / 100, y: Math.round(asc.y * 100) / 100, b: asc.b, v: asc.target != null }); }
+    }
+    const cv = document.getElementById('acv');
+    if (cv && S) {
+      const x = cv.getContext('2d'), W = cv.width, H = cv.height, ppu = W / 3.2, ox = asc.x - 0.8;
+      const X = (u) => (u - ox) * ppu, Y = (v) => H - 20 - v * (H - 40);
+      x.clearRect(0, 0, W, H);
+      x.fillStyle = '#0a1034'; x.fillRect(0, 0, W, H);
+      asc.walls.forEach((w) => {
+        const wx = X(w.x); if (wx < -40 || wx > W + 40) return;
+        const a = Y(Math.min(1, w.c + asc.hole / 2)), b = Y(Math.max(0, w.c - asc.hole / 2));
+        x.fillStyle = '#5b8cff'; x.fillRect(wx - 0.08 * ppu, 0, 0.16 * ppu, a); x.fillRect(wx - 0.08 * ppu, b, 0.16 * ppu, H - b);
+      });
+      const fx = X(asc.L); if (fx < W) { x.fillStyle = 'rgba(255,210,63,.85)'; x.fillRect(fx - 5, 0, 10, H); }
+      if (asc.target != null) { x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(X(asc.x) + 30, Y(asc.target) - 2, 60, 4); }
+      x.beginPath(); x.arc(X(asc.x), Y(asc.y), 0.11 * ppu, 0, 7); x.fillStyle = S.me.color; x.shadowColor = asc.b ? '#ff4d5e' : S.me.color; x.shadowBlur = 26; x.fill(); x.shadowBlur = 0;
+      const t = Math.max(0, (now - asc.t0) / 1000);
+      x.font = 'bold 44px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff';
+      x.fillText(now < asc.t0 ? Math.ceil((asc.t0 - now) / 1000) : asc.done ? (asc.time != null ? '¡Meta! ' + asc.time.toFixed(1) + ' s' : 'Tiempo') : t.toFixed(1) + ' s', W / 2, 54);
+    }
+  }
+  requestAnimationFrame(ascLoop);
   // ---------- Sensores de movimiento (estatuas y pulso de cirujano) ----------
   let sensOn = false, motMax = 0, lastAcc = null, ori = { b: 0, g: 0 }, gotEvent = false;
   function onMotion(e) {
@@ -227,7 +346,10 @@
         if (S.phase === 'question' && (!prev || prev.phase !== 'question') && S.q) buzz(40);
         if (S.me) profile.level = S.me.level;
         karaState(prev);
+        voiceState();
         buzzState();
+        if (S.phase === 'humPlay' && S.hum) deadlineFor(S.hum.remain, 30000);
+        if (S.phase === 'humPlay' && S.hum && S.hum.isHummer && (!prev || prev.phase !== 'humPlay')) buzz([100, 60, 100]);
         if (S.sense) { if (S.phase === 'sensePrep') deadlineFor(S.sense.remain, 20000); pulsoState(); if (S.phase === 'pulsoPlay' && S.pulso) deadlineFor(S.pulso.remain, 30000); }
         if (S.phase === 'statFreeze' && (!prev || prev.phase !== 'statFreeze') && S.stat && S.stat.alive) buzz([200, 80, 200]);
         render();
@@ -394,6 +516,58 @@
         body = '<section class="block center sing"><div class="kicker">' + esc(K.title) + '</div><div class="cd" id="cd">…</div>' + meter +
           '<div class="live-lab">Afinación en directo</div><div class="live" id="live">–</div><p class="muted">Canta mirando la letra de la tele. Da igual la octava: puntúa la nota.</p></section>';
       }
+    } else if (ph === 'micPrep') {
+      const ok = S.mic.ready === 'ok' && mic;
+      body = '<section class="block center"><div class="kicker">' + esc(QLS.ROUNDS[S.round] ? QLS.ROUNDS[S.round].name : '') + '</div>' +
+        (ok ? '<h2 class="huge">Micrófono listo</h2><div class="meter"><i id="lvl"></i></div><p>Tenlo cerca de la boca durante la prueba.</p>'
+          : '<h2 class="huge">Activa el micrófono</h2>' + tbar + (micErr ? '<p class="warn-t">No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.</p>' : '') +
+            '<button class="big go" data-vmic="1">Activar micrófono</button>') +
+        '<p class="muted">Tu voz no sale del móvil: solo se envían los resultados.</p></section>';
+    } else if (ph === 'humPrep' || ph === 'humPlay' || ph === 'humReveal') {
+      const H = S.hum;
+      if (ph === 'humReveal') {
+        if (H.isHummer) body = wait(H.hum > 0 ? '+' + H.hum + ' puntos' : 'Nadie la ha adivinado', H.hum > 0 ? (H.nOk === 1 ? 'Un concursante' : H.nOk + ' concursantes') + ' la han adivinado.' : 'Pierdes 100 puntos. Era «' + esc(H.correctText) + '».');
+        else body = '<section class="block center result ' + (H.mine ? 'yes' : 'no') + '"><div class="mark">' + (H.mine ? '✓' : '✗') + '</div><h2>' + (H.mine ? '¡Correcto! +' + H.mine : H.mine === 0 ? 'Fallaste' : 'Sin respuesta') + '</h2><p>Era <b>' + LETTERS[H.correct] + '</b>: ' + esc(H.correctText) + '</p></section>';
+      } else if (H.isHummer) {
+        body = '<section class="block center hum-card"><div class="kicker">' + (ph === 'humPrep' ? 'Tu canción secreta' : '¡Tararea ya!') + '</div>' +
+          '<h2 class="huge">' + esc(H.song.t) + '</h2><p class="song-name">' + esc(H.song.a) + '</p>' + (ph === 'humPlay' ? tbar : '') +
+          '<p class="muted">Solo «na, na, na»: sin letra, sin gestos y sin decir el título. Si nadie la adivina, pierdes 100 puntos.</p></section>';
+      } else if (ph === 'humPrep') body = wait('Atento', esc(H.hummer.name) + ' va a tararear una canción. Prepárate para adivinarla.');
+      else {
+        const done = H.answer != null;
+        bare = true;
+        body = '<section class="pad" style="--lc:#ffd23f"><div class="pad-head"><span class="lvl">¿Qué canción tararea ' + esc(H.hummer.name) + '?</span>' + tbar + '</div>' +
+          '<div class="pad-grid n' + H.n + '">' + Array.from({ length: H.n }, (_, i) =>
+            '<button class="pad-btn' + (done && H.answer === i ? ' on' : '') + (done && H.answer !== i ? ' off' : '') + '" data-hum="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
+          '</div><p class="sent">' + (done ? 'Respuesta enviada' : 'Las canciones están en la tele') + '</p></section>';
+      }
+    } else if (ph.startsWith('eco')) {
+      const E = S.eco || {};
+      if (ph === 'ecoWinner') body = wait((E.winners || []).some((w) => w.id === me.id) ? '¡Mejor oído! +' + E.bonus : 'Fin del eco', (E.winners || []).map((w) => esc(w.name)).join(', '));
+      else if (!E.alive && ph !== 'ecoResult') body = wait('Fuera de esta prueba', 'Mira la tele: sigue hasta que quede uno.');
+      else if (ph === 'ecoListen') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Escucha!</h2><p>Memoriza la melodía de ' + E.n + ' notas. Después la cantáis todos a la vez.</p></section>';
+      else if (ph === 'ecoSing') {
+        if (!mic) body = wait('Sin micrófono', 'Activa el micrófono para seguir jugando.');
+        else if (eco && eco.sent) body = wait('¡Hecho!', 'Esperando al resto…');
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">…</div><div class="meter"><i id="lvl"></i></div><div class="live-lab">Afinación</div><div class="live" id="live">–</div><p class="muted">Canta «la, la, la» con la claqueta. Da igual la octava.</p></section>'; }
+      } else {
+        body = E.failed ? wait('¡Eliminado!', 'Afinación ' + Math.round(100 * (E.pct || 0)) + ' %. Hacía falta un 45 %.')
+          : wait(E.allFail ? 'Nadie ha afinado' : E.alive ? '¡Sigues! +50' : 'Mira la tele', E.pct != null ? 'Afinación ' + Math.round(100 * E.pct) + ' %' : '');
+      }
+    } else if (ph.startsWith('nota')) {
+      const N = S.nota || {};
+      if (!N.playing) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      else if (ph === 'notaListen') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Escucha la nota!</h2><p>Cuando acabe, cántala y aguántala sin desafinar.</p></section>';
+      else if (ph === 'notaSing') {
+        if (nota && nota.done) body = wait(nota.secs.toFixed(1).replace('.', ',') + ' segundos', 'Esperando al resto…');
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
+      } else { const r = N.res; body = wait(r ? r.pos + 'º · ' + r.secs.toFixed(1).replace('.', ',') + ' s' : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
+    } else if (ph.startsWith('asc')) {
+      const Q = S.asc || {};
+      if (!Q.playing) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
+      else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: cae</p></section>'; }
+      else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
     } else if (ph === 'ladder') {
       body = '<section class="block center"><div class="kicker">La final</div><h2 class="huge">Peldaño ' + me.step + ' de 10</h2>' +
         '<ol class="mini-rank">' + S.ranking.map((p) => '<li style="--pc:' + p.color + '"' + (p.id === me.id ? ' class="me-row"' : '') + '><span class="dot"></span>' + esc(p.name) + '<b>' + p.step + '/10</b></li>').join('') + '</ol></section>';
@@ -440,6 +614,8 @@
     else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.nomic) send({ t: 'karaReady', ok: false });
+    else if (d.vmic) { micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); send({ t: 'micReady', ok }); } render(); }); }
+    else if (d.hum != null) { send({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
   });
 
   if (!code) screenCode();

@@ -21,9 +21,9 @@
     kara: null, karaOn: true, ensayo: /[?&]ensayo=1/.test(location.search)
   };
   try { G.karaOn = localStorage.getItem('qls-kara') !== 'off'; } catch (e) {}
-  // Orden de las rondas (el karaoke va entre el «¿Quién lo sabe?» y el duelo).
-  // karaOn = «Pruebas físicas» (karaoke, estatuas y pulso de cirujano).
-  const order = () => G.karaOn ? [1, 2, 6, 3, 8, 4, 9, 7, 5] : [1, 2, 3, 4, 7, 5];
+  // Orden de las rondas. karaOn = «Pruebas físicas y de voz» (eco, estatuas, nota, pulso y ascensor).
+  // Tararéalo no necesita micrófono ni sensores: va siempre.
+  const order = () => G.karaOn ? [1, 10, 2, 11, 3, 8, 12, 4, 9, 13, 7, 5] : [1, 10, 2, 3, 4, 7, 5];
   const after = (r) => { const o = order(); return o[o.indexOf(r) + 1] || 5; };
   const roundNo = () => Math.max(1, order().indexOf(G.round) + 1);
 
@@ -129,6 +129,13 @@
     else if (m.t === 'mot') statMotion(p, Number(m.v) || 0);
     else if (m.t === 'ball') { if (G.pulso && G.phase === 'pulsoPlay') G.pulso.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, in: !!m.in }; }
     else if (m.t === 'pulsoScore') pulsoScore(p, m);
+    else if (m.t === 'micReady') micReady(p, m.ok);
+    else if (m.t === 'hum') onHum(p, m.c);
+    else if (m.t === 'ecoScore') ecoScore(p, m);
+    else if (m.t === 'notaLive') { const N = G.nota; if (N && G.phase === 'notaSing' && m.take === N.take && N.players.includes(p.id)) N.live[p.id] = { secs: +m.secs || 0, on: !!m.on }; }
+    else if (m.t === 'notaDone') notaDone(p, m);
+    else if (m.t === 'asc') { const S = G.asc; if (S && G.phase === 'ascPlay' && m.take === S.take && S.players.includes(p.id)) S.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, b: !!m.b, v: !!m.v }; }
+    else if (m.t === 'ascDone') ascDone(p, m);
     else if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
@@ -170,11 +177,15 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'party', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'party', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
-    else if (phase === 'karaSing') A.music(null);
+    else if (phase === 'karaSing' || VOICE_QUIET.includes(phase)) A.music(null);
+    else if (phase === 'humReveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
+    else if (phase === 'ecoResult') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
+    else if (phase === 'ecoWinner') { A.music(null); A.sfx('win'); }
+    else if (phase === 'notaResult' || phase === 'ascResult') { A.music(null); A.sfx('win'); }
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
     else if (phase === 'buzzWinner' || phase === 'statWinner') { A.music(null); A.sfx('win'); }
@@ -185,16 +196,17 @@
     else if (phase === 'final') { A.music(null); A.sfx('win'); setTimeout(() => { if (G.phase === 'final') A.music('party'); }, 3600); }
     else if (music[phase]) A.music(music[phase]);
   }
+  const VOICE_QUIET = ['humPlay', 'ecoListen', 'ecoSing', 'notaListen', 'notaSing', 'ascCal', 'ascPlay'];
   function unlockAudio() {
     if (A.unlocked) return;
     A.init(); A.preload();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
   function setPaused(v) {
     if (G.phase === 'lobby' || G.phase === 'final' || G.phase === 'ensayo' || G.paused === v) return;
-    if (G.phase === 'karaSing') A.karaokeStop(); // al continuar, el cantante vuelve a empezar
+    if (G.phase === 'karaSing' || ['ecoListen', 'ecoSing', 'notaListen', 'notaSing', 'ascPlay'].includes(G.phase)) A.karaokeStop(); // al continuar, se repite el intento
     if (v) {
       G.pauseLeft = Math.max(0, G.phaseEnd - Date.now()); G.paused = true;
       if (G.cur) G.cur.pausedAt = Date.now();
@@ -203,6 +215,9 @@
       if (G.cur && G.cur.pausedAt) for (const l in G.cur.levels) G.cur.levels[l].deadline += Date.now() - G.cur.pausedAt;
       if (G.cur && G.cur.pausedAt && G.cur.open) for (const l in G.cur.open) G.cur.open[l] += Date.now() - G.cur.pausedAt;
       if (G.phase === 'karaSing') { G.onEnd = null; return karaStart(); }
+      if (G.phase === 'ecoListen' || G.phase === 'ecoSing') { G.onEnd = null; return ecoListen(); }
+      if (G.phase === 'notaListen' || G.phase === 'notaSing') { G.onEnd = null; return notaListen(); }
+      if (G.phase === 'ascPlay') { G.onEnd = null; G.asc.take++; G.asc.res = {}; G.asc.pos = {}; return ascGo(); }
       if (G.stat) G.stat.alive.forEach((id) => { G.stat.lastMove[id] = Date.now(); G.stat.warned[id] = false; });
     }
     focusIndex = 0; render(); sync();
@@ -223,6 +238,7 @@
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
     G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null; G.buzz = null;
+    G.hum = G.eco = G.nota = G.asc = G.mic = null;
     startRound(order()[0]);
   }
   function toLobby() {
@@ -245,6 +261,8 @@
     if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
+    if (r === 10 && online().length < 2) return startRound(after(r));
+    G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
     setPhase('intro', 7000, roundStep);
   }
   function roundStep() {
@@ -259,6 +277,8 @@
     else if (r === 6) karaNext();
     else if (r === 7) buzzNext();
     else if (r === 8 || r === 9) senseNext();
+    else if (r === 10) humStart();
+    else if (VOICE.includes(r)) micNext();
     else ladderNext();
   }
   function roundEnd() {
@@ -657,6 +677,220 @@
     setPhase('pulsoResult', 9000, roundEnd);
   }
 
+  // ---------- Retos de voz: preparación del micrófono ----------
+  // El tono se mide en cada móvil; a la tele solo llegan resultados (nunca audio).
+  const VOICE = [11, 12, 13];
+  function micNext() { G.mic = { kind: G.round, ready: {} }; setPhase('micPrep', 25000, micGo); }
+  function micReady(p, ok) {
+    if (G.phase !== 'micPrep' || !G.mic || G.mic.ready[p.id] === 'ok') return;
+    G.mic.ready[p.id] = ok ? 'ok' : 'no';
+    render(); sync();
+    if (online().every((x) => G.mic.ready[x.id])) setTimeout(() => { if (G.phase === 'micPrep' && !G.paused) endPhase(); }, 800);
+  }
+  function micGo() {
+    G.onEnd = null;
+    const ready = online().filter((p) => G.mic.ready[p.id] === 'ok').map((p) => p.id);
+    if (!ready.length) return roundEnd();
+    if (G.round === 11) ecoStart(ready); else if (G.round === 12) notaStart(ready); else ascStart(ready);
+  }
+
+  // ---------- Tararéalo ----------
+  const HUM_MS = 30000;
+  function humStart() {
+    const ids = online().slice().sort((a, b) => a.score - b.score).map((p) => p.id).slice(0, 6);
+    G.hum = { order: ids, i: -1, used: [], hummer: null, song: null, opts: [], correct: 0, answers: {}, last: null };
+    humNext();
+  }
+  // Los niños tararean canciones infantiles; el resto, éxitos para todos los públicos.
+  const humPool = (level) => QLS_HUMS.filter((s) => s.g === (level === 'i' ? 'k' : 'a'));
+  function humNext() {
+    const H = G.hum;
+    H.i++;
+    if (H.i >= H.order.length) return roundEnd();
+    const p = byId(H.order[H.i]);
+    if (!p || !p.online) return humNext();
+    let h = [];
+    try { h = JSON.parse(localStorage.getItem('qls-hummed') || '[]'); } catch (e) {}
+    const pool = humPool(p.level);
+    let cand = pool.filter((s) => !H.used.includes(s.id) && !h.includes(s.id));
+    if (!cand.length) cand = pool.filter((s) => !H.used.includes(s.id));
+    if (!cand.length) cand = pool;
+    const song = cand[Math.floor(Math.random() * cand.length)];
+    H.used.push(song.id); h.push(song.id);
+    try { localStorage.setItem('qls-hummed', JSON.stringify(h.slice(-70))); } catch (e) {}
+    const others = shuffle(pool.filter((s) => s.id !== song.id)).slice(0, 3);
+    H.opts = shuffle([song].concat(others)).map((s) => s.id);
+    H.correct = H.opts.indexOf(song.id);
+    Object.assign(H, { hummer: p.id, song: song.id, answers: {}, last: null });
+    setPhase('humPrep', 9000, humGo);
+  }
+  function humGo() { setPhase('humPlay', HUM_MS, humReveal); }
+  const humGuessers = () => online().filter((p) => p.id !== G.hum.hummer);
+  function onHum(p, c) {
+    const H = G.hum;
+    if (!H || G.phase !== 'humPlay' || G.paused || p.id === H.hummer || H.answers[p.id] || typeof c !== 'number' || c < 0 || c > 3) return;
+    H.answers[p.id] = { c, at: HUM_MS - remaining() };
+    A.sfx('answer'); render(); sync();
+    if (humGuessers().every((x) => H.answers[x.id])) setTimeout(() => { if (G.phase === 'humPlay' && !G.paused) endPhase(); }, 700);
+  }
+  function humReveal() {
+    const H = G.hum, hp = byId(H.hummer), res = {};
+    let n = 0;
+    humGuessers().forEach((p) => {
+      const a = H.answers[p.id];
+      if (a && a.c === H.correct) { const pts = 100 + Math.round(50 * Math.max(0, 1 - a.at / HUM_MS)); p.score += pts; res[p.id] = pts; n++; }
+      else res[p.id] = a ? 0 : null;
+    });
+    let hum = 0;
+    if (hp) { hum = n ? Math.min(240, 60 * n) : -100; hp.score = Math.max(0, hp.score + hum); }
+    H.last = { res, n, hum };
+    G.anyRight = n > 0;
+    setPhase('humReveal', 7000, humNext);
+  }
+
+  // ---------- El eco ----------
+  // Melodías inventadas por el juego (de 3 a 8 notas, todas de un pulso) dentro de una escala mayor.
+  const ECO_SPB = 0.7, ECO_LEAD = 1200, ECO_PASS = 0.45, ECO_COUNT = 4;
+  function ecoMelody(n) {
+    const SC = [0, 2, 4, 5, 7, 9, 11, 12], root = 57 + Math.floor(Math.random() * 6);
+    let d = [0, 2, 4][Math.floor(Math.random() * 3)];
+    const out = [d];
+    for (let i = 1; i < n; i++) {
+      let nd, k = 0;
+      do { nd = Math.max(0, Math.min(7, d + [-2, -1, -1, 1, 1, 2, 3, -3, 0][Math.floor(Math.random() * 9)])); k++; }
+      while (k < 12 && nd === d && out.length > 1 && out[out.length - 2] === d);
+      d = nd; out.push(d);
+    }
+    if (n >= 4) out[n - 1] = out[n - 2] >= 4 ? 7 : 0; // termina en la tónica más cercana
+    return out.map((k) => root + SC[k]);
+  }
+  function ecoStart(ready) {
+    G.eco = { alive: ready.slice(), out: [], n: 3, take: 0, melody: [], scores: {}, last: null, winners: [], bonus: 0, solo: ready.length === 1, t0: 0 };
+    ecoNext();
+  }
+  const ecoAlive = () => G.eco.alive.map(byId).filter((p) => p && p.online);
+  function ecoNext() {
+    const E = G.eco;
+    E.alive = ecoAlive().map((p) => p.id);
+    if (!E.alive.length || (!E.solo && E.alive.length <= 1) || E.n > 8) return ecoEnd();
+    E.melody = ecoMelody(E.n);
+    ecoListen();
+  }
+  function ecoListen() {
+    const E = G.eco;
+    E.take++; E.scores = {};
+    A.melody(E.melody, performance.now() + 900, ECO_SPB);
+    setPhase('ecoListen', 900 + E.melody.length * ECO_SPB * 1000 + 700, ecoSing);
+  }
+  function ecoSing() {
+    const E = G.eco;
+    E.t0 = Date.now() + ECO_LEAD;
+    A.clicks(ECO_COUNT, performance.now() + ECO_LEAD, ECO_SPB);
+    setPhase('ecoSing', ECO_LEAD + (ECO_COUNT + E.melody.length) * ECO_SPB * 1000 + 3500, ecoJudge);
+  }
+  function ecoScore(p, m) {
+    const E = G.eco;
+    if (!E || G.phase !== 'ecoSing' || m.take !== E.take || !E.alive.includes(p.id) || E.scores[p.id] != null) return;
+    E.scores[p.id] = Math.max(0, Math.min(1, +m.pct || 0));
+    render();
+    if (ecoAlive().every((x) => E.scores[x.id] != null)) setTimeout(() => { if (G.phase === 'ecoSing' && !G.paused) endPhase(); }, 500);
+  }
+  function ecoJudge() {
+    const E = G.eco, al = ecoAlive();
+    const fail = al.filter((p) => (E.scores[p.id] || 0) < ECO_PASS).map((p) => p.id);
+    const allFail = fail.length === al.length && al.length > 1; // si fallan todos, nadie queda fuera
+    if (!allFail) { E.alive = E.alive.filter((id) => !fail.includes(id)); E.out.push(...fail); }
+    al.forEach((p) => { if (!fail.includes(p.id)) p.score += 50; });
+    E.last = { fail: allFail ? [] : fail, allFail, n: E.n, pct: Object.assign({}, E.scores) };
+    E.n++;
+    G.anyRight = al.length > fail.length;
+    setPhase('ecoResult', 5000, ecoNext);
+  }
+  function ecoEnd() {
+    const E = G.eco, w = ecoAlive();
+    E.bonus = w.length === 1 ? 300 : w.length ? 150 : 0;
+    w.forEach((p) => { p.score += E.bonus; });
+    E.winners = w.map((p) => p.id);
+    setPhase('ecoWinner', 8000, roundEnd);
+  }
+
+  // ---------- Aguanta la nota ----------
+  const NOTA_MAX = 45000, NOTA_LEAD = 1000;
+  function notaStart(ready) {
+    G.nota = { players: ready.slice(), target: 55 + Math.floor(Math.random() * 10), take: 0, live: {}, res: {}, t0: 0, rank: [] };
+    notaListen();
+  }
+  function notaListen() {
+    const N = G.nota;
+    N.take++; N.live = {}; N.res = {};
+    A.tone(N.target, performance.now() + 500, 2.6);
+    setPhase('notaListen', 3700, notaSing);
+  }
+  function notaSing() {
+    const N = G.nota;
+    N.t0 = Date.now() + NOTA_LEAD;
+    setTimeout(() => { if (G.phase === 'notaSing') A.sfx('open'); }, NOTA_LEAD);
+    setPhase('notaSing', NOTA_LEAD + NOTA_MAX + 2000, notaEnd);
+  }
+  function notaDone(p, m) {
+    const N = G.nota;
+    if (!N || G.phase !== 'notaSing' || m.take !== N.take || !N.players.includes(p.id) || N.res[p.id] != null) return;
+    N.res[p.id] = Math.max(0, Math.min(NOTA_MAX / 1000, +m.secs || 0));
+    N.live[p.id] = { secs: N.res[p.id], on: false };
+    if (N.players.every((id) => N.res[id] != null || !(byId(id) || {}).online)) setTimeout(() => { if (G.phase === 'notaSing' && !G.paused) endPhase(); }, 1200);
+  }
+  const RANK_PTS = [300, 200, 150];
+  function notaEnd() {
+    const N = G.nota;
+    N.rank = N.players.map((id) => ({ id, secs: N.res[id] != null ? N.res[id] : (N.live[id] ? N.live[id].secs : 0) }))
+      .sort((a, b) => b.secs - a.secs)
+      .map((r, i) => Object.assign(r, { pts: r.secs <= 0.5 ? 0 : RANK_PTS[i] || 75 }));
+    N.rank.forEach((r) => { const p = byId(r.id); if (p) p.score += r.pts; });
+    setPhase('notaResult', 9000, roundEnd);
+  }
+
+  // ---------- El ascensor ----------
+  // Recorrido de 10 unidades con 8 muros; cada muro tiene un agujero a una altura distinta.
+  const ASC_L = 10, ASC_MAX = 60000, ASC_LEAD = 3000;
+  function ascCourse() {
+    const w = []; let prev = 0.5;
+    for (let i = 0; i < 8; i++) {
+      let c, k = 0;
+      do { c = 0.18 + Math.random() * 0.64; k++; } while (k < 20 && Math.abs(c - prev) < 0.28);
+      prev = c; w.push({ x: 1.5 + i, c: Math.round(c * 100) / 100 });
+    }
+    return w;
+  }
+  function ascStart(ready) {
+    G.asc = { players: ready.slice(), walls: ascCourse(), hole: 0.34, L: ASC_L, take: 1, pos: {}, res: {}, t0: 0, rank: [] };
+    setPhase('ascCal', 10000, ascGo);
+  }
+  function ascGo() {
+    const S = G.asc;
+    S.t0 = Date.now() + ASC_LEAD;
+    setPhase('ascPlay', ASC_LEAD + ASC_MAX + 1500, ascEnd);
+  }
+  function ascDone(p, m) {
+    const S = G.asc;
+    if (!S || G.phase !== 'ascPlay' || m.take !== S.take || !S.players.includes(p.id) || S.res[p.id]) return;
+    S.res[p.id] = { time: m.time == null ? null : Math.max(0, +m.time || 0), x: Math.max(0, Math.min(ASC_L, +m.x || 0)) };
+    if (m.time != null) A.sfx('right');
+    render();
+    if (S.players.every((id) => S.res[id] || !(byId(id) || {}).online)) setTimeout(() => { if (G.phase === 'ascPlay' && !G.paused) endPhase(); }, 1500);
+  }
+  function ascEnd() {
+    const S = G.asc;
+    const rows = S.players.map((id) => {
+      const r = S.res[id] || { time: null, x: S.pos[id] ? S.pos[id].x : 0 };
+      return { id, time: r.time, x: r.x };
+    });
+    rows.sort((a, b) => (a.time == null) - (b.time == null) || (a.time != null ? a.time - b.time : b.x - a.x));
+    let k = 0;
+    rows.forEach((r) => { r.pts = r.time != null ? (RANK_PTS[k++] || 100) : Math.round(80 * r.x / ASC_L); const p = byId(r.id); if (p) p.score += r.pts; });
+    S.rank = rows;
+    setPhase('ascResult', 9000, roundEnd);
+  }
+
   // ---------- Modo ensayo: escuchar cada canción con la melodía guía ----------
   let ensayoFocus = 0;
   function ensayoPlay(id) {
@@ -715,6 +949,33 @@
       if (G.phase === 'buzzWinner') { v.bz.winners = Z.winners.map((id) => mini(byId(id))); v.bz.bonus = Z.bonus; }
     }
     if (G.phase === 'intro') { v.roundName = ROUNDS[G.round].name; v.rule = ROUNDS[G.round].rule; }
+    if (G.mic && G.phase === 'micPrep') v.mic = { kind: G.mic.kind, ready: G.mic.ready[p.id] || null, remain: remaining() };
+    const H = G.hum;
+    if (H && G.round === 10 && H.hummer) {
+      const isH = p.id === H.hummer, sg = QLS_HUMS[H.song];
+      v.hum = { hummer: mini(byId(H.hummer)), isHummer: isH, remain: remaining(), n: H.opts.length, answer: H.answers[p.id] ? H.answers[p.id].c : null };
+      if (isH && G.phase !== 'humReveal') v.hum.song = { t: sg.t, a: sg.a };
+      if (G.phase === 'humReveal' && H.last) Object.assign(v.hum, { correct: H.correct, correctText: sg.t, mine: H.last.res[p.id], hum: H.last.hum, nOk: H.last.n });
+    }
+    const E = G.eco;
+    if (E && G.round === 11) {
+      v.eco = { alive: E.alive.includes(p.id), n: E.melody.length, take: E.take, remain: remaining(), winners: E.winners.map((id) => mini(byId(id))), bonus: E.bonus };
+      if (G.phase === 'ecoSing' && E.alive.includes(p.id) && !G.paused) Object.assign(v.eco, { melody: E.melody, spb: ECO_SPB, count: ECO_COUNT, startIn: E.t0 - Date.now(), sent: E.scores[p.id] != null });
+      if (G.phase === 'ecoResult' && E.last) Object.assign(v.eco, { pct: E.last.pct[p.id], failed: E.last.fail.includes(p.id), allFail: E.last.allFail, fails: E.last.fail.map((id) => (byId(id) || {}).name) });
+    }
+    const N = G.nota;
+    if (N && G.round === 12) {
+      v.nota = { playing: N.players.includes(p.id), take: N.take, target: N.target, remain: remaining() };
+      if (G.phase === 'notaSing' && !G.paused) Object.assign(v.nota, { startIn: N.t0 - Date.now(), max: NOTA_MAX, done: N.res[p.id] != null });
+      if (G.phase === 'notaResult') { const i = N.rank.findIndex((r) => r.id === p.id); v.nota.res = i >= 0 ? Object.assign({ pos: i + 1 }, N.rank[i]) : null; }
+    }
+    const S2 = G.asc;
+    if (S2 && G.round === 13) {
+      v.asc = { playing: S2.players.includes(p.id), take: S2.take, remain: remaining() };
+      if (G.phase === 'ascCal') v.asc.calEnd = remaining();
+      if (G.phase === 'ascPlay' && !G.paused) Object.assign(v.asc, { walls: S2.walls, hole: S2.hole, L: S2.L, startIn: S2.t0 - Date.now(), max: ASC_MAX, done: !!S2.res[p.id] });
+      if (G.phase === 'ascResult') { const i = S2.rank.findIndex((r) => r.id === p.id); v.asc.res = i >= 0 ? Object.assign({ pos: i + 1 }, S2.rank[i]) : null; }
+    }
     const K = G.kara;
     if (K && G.round === 6 && K.singer) {
       const sg = QLS_SONGS.get(K.song);
@@ -811,6 +1072,30 @@
         else if (mode === 'buzzWinner') status = Z.winners.includes(p.id) ? '<b class="ok">+' + Z.bonus + '</b>' : '';
         else status = '<span>' + (LEVELS[p.level] ? LEVELS[p.level].name : '') + '</span>';
       }
+      else if (mode === 'micPrep' && G.mic) {
+        const r = G.mic.ready[p.id];
+        status = r === 'ok' ? '<b class="ok">Micro listo</b>' : r === 'no' ? '<b class="bad">Sin micro</b>' : '<span>Preparando…</span>';
+      }
+      else if (G.round === 10 && G.hum && ['humPrep', 'humPlay', 'humReveal'].includes(mode)) {
+        const H = G.hum;
+        if (p.id === H.hummer) status = mode === 'humReveal' ? '<b class="' + (H.last.hum > 0 ? 'ok' : 'bad') + '">' + (H.last.hum > 0 ? '+' : '') + H.last.hum + '</b>' : '<b class="gold">Tararea</b>';
+        else if (mode === 'humPlay') status = H.answers[p.id] ? '<b class="ok">Respondido</b>' : '<span>Pensando…</span>';
+        else if (mode === 'humReveal') { const r = H.last.res[p.id]; status = r ? '<b class="ok">+' + r + '</b>' : '<b class="bad">' + (r === 0 ? 'Falla' : 'Sin respuesta') + '</b>'; }
+        else status = '<span>Atento</span>';
+      }
+      else if (G.round === 11 && G.eco && mode.startsWith('eco')) {
+        const E = G.eco;
+        if (E.out.includes(p.id) || (!E.alive.includes(p.id))) { dim = true; status = '<b class="bad">' + (E.out.includes(p.id) ? 'Eliminado' : 'Sin micro') + '</b>'; }
+        else if (mode === 'ecoSing') status = E.scores[p.id] != null ? '<b class="ok">Hecho</b>' : '<span>Cantando…</span>';
+        else if (mode === 'ecoResult' && E.last) status = '<b class="ok">' + Math.round(100 * (E.last.pct[p.id] || 0)) + ' %</b>';
+        else if (mode === 'ecoWinner') status = E.winners.includes(p.id) ? '<b class="ok">+' + E.bonus + '</b>' : '';
+        else status = '<b class="ok">En pie</b>';
+      }
+      else if ((G.round === 12 && G.nota && mode.startsWith('nota')) || (G.round === 13 && G.asc && mode.startsWith('asc'))) {
+        const pl = (G.round === 12 ? G.nota : G.asc).players;
+        if (!pl.includes(p.id)) { dim = true; status = '<b class="bad">Sin micro</b>'; }
+        else status = '<span>' + (G.round === 12 ? 'Cantando' : 'En marcha') + '</span>';
+      }
       else if (mode === 'karaPrep' && G.kara) {
         const r = G.kara.results.find((x) => x.id === p.id);
         status = p.id === G.kara.singer ? '<b class="gold">Al micro</b>' : r ? '<b class="ok">+' + r.score + '</b>' : '<span>Espera turno</span>';
@@ -833,6 +1118,8 @@
     else if (G.round === 5) info = 'Pregunta ' + Math.max(1, G.qIndex + (G.phase === 'question' ? 1 : 0));
     else if (G.round === 8 && G.stat) info = 'Quedan ' + G.stat.alive.length + ' · Parada ' + Math.max(1, G.stat.stop);
     else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
+    else if (G.round === 10 && G.hum) info = 'Turno ' + Math.min(G.hum.i + 1, G.hum.order.length) + ' de ' + G.hum.order.length;
+    else if (G.round === 11 && G.eco) info = 'Quedan ' + G.eco.alive.length + ' · Melodía de ' + Math.min(8, Math.max(3, G.eco.melody.length || G.eco.n)) + ' notas';
     else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
     if (G.ensayo) return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ensayo de canciones</div></header>';
     return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ronda ' + roundNo() + ' · ' + R.name +
@@ -886,6 +1173,70 @@
     }).join('') + '</div>' + banner + '<div class="buzz-timer">' + (ph !== 'buzzReveal' ? timerBar() : '') + '</div>' + atriles(ph);
   }
 
+
+  function renderHum(ph) {
+    const H = G.hum, hp = byId(H.hummer);
+    if (ph === 'humPrep') {
+      return topbar() + '<div class="center-stage"><div class="cat-label">Le toca tararear a</div><div class="cat-big" style="color:' + (hp ? hp.color : '#fff') + '">' + esc(hp ? hp.name : '') + '</div>' +
+        '<p>Mira tu móvil sin que lo vean los demás. Solo vale «na, na, na»: nada de letra, de gestos ni de pistas.</p>' + timerBar() + '</div>' + atriles(ph);
+    }
+    const opts = H.opts.map((id) => QLS_HUMS[id]);
+    let banner = '';
+    if (ph === 'humReveal') {
+      const L = H.last;
+      banner = '<div class="buzz-banner ' + (L.n ? 'ok' : 'bad') + '" style="--pc:' + (hp ? hp.color : '#fff') + '">' +
+        (L.n ? (L.n === 1 ? 'Un acierto' : L.n + ' aciertos') + ' · <b>' + esc(hp ? hp.name : '') + '</b> +' + L.hum : 'Nadie la adivina · <b>' + esc(hp ? hp.name : '') + '</b> ' + L.hum) + '</div>';
+    }
+    return topbar() + '<div class="hum-head">' + nameTag(hp) + (ph === 'humPlay' ? ' está tarareando… ¿qué canción es?' : ' tarareaba…') + '</div>' +
+      '<div class="panels n1 hum-panel"><article class="panel" style="--lc:#ffd23f"><ul class="opts">' + opts.map((s, i) => {
+        const st = ph === 'humReveal' ? (i === H.correct ? ' right' : ' wrong') : '';
+        return '<li class="opt' + st + '" style="--oc:' + OPT_COLORS[i] + '"><b>' + LETTERS[i] + '</b><span>' + esc(s.t) + ' <small>' + esc(s.a) + '</small></span></li>';
+      }).join('') + '</ul>' + (ph === 'humPlay' ? '<div class="bar"><i data-timer="phase"></i></div>' : '') + '</article></div>' + banner + atriles(ph);
+  }
+
+  function renderEco(ph) {
+    const E = G.eco;
+    let mid = '';
+    if (ph === 'ecoListen') mid = '<div class="stat-word dance">¡Escucha!</div><div class="eco-dots">' + E.melody.map(() => '<i></i>').join('') + '</div><p class="stat-sub">Una melodía de ' + E.melody.length + ' notas</p>';
+    else if (ph === 'ecoSing') mid = '<div class="stat-word freeze" id="ecoWord">Preparados…</div><div class="eco-dots sing">' + E.melody.map(() => '<i></i>').join('') + '</div><p class="stat-sub">Cantad todos a la vez, al ritmo de la claqueta</p>';
+    else if (ph === 'ecoResult') {
+      const L = E.last, f = L.fail.map(byId).filter(Boolean);
+      mid = L.allFail ? '<div class="stat-word small">¡Ha fallado todo el mundo! Nadie queda fuera</div>' :
+        f.length ? '<div class="stat-word small">Desafina' + (f.length > 1 ? 'n' : '') + '</div><div class="stat-names">' + f.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') + '</div>'
+          : '<div class="stat-word small">¡Todos afinados! +50</div>';
+    } else {
+      const w = E.winners.map(byId).filter(Boolean);
+      mid = '<div class="cat-label">' + (w.length === 1 ? 'Mejor oído del plató' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 1 ? ' small' : '') + '">' +
+        (w.length ? w.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') : 'Nadie') + '</div>' + (E.bonus ? '<div class="kara-score">+' + E.bonus + '</div>' : '');
+    }
+    return topbar() + '<div class="center-stage stat ' + ph + '">' + mid + '</div>' + atriles(ph);
+  }
+
+  function renderNota(ph) {
+    const N = G.nota, ps = N.players.map(byId).filter(Boolean);
+    if (ph === 'notaResult') {
+      return topbar() + '<div class="scores pulso-res"><h1>Aguanta la nota</h1><ol class="rank">' + N.rank.map((r, i) => {
+        const p = byId(r.id) || { name: '?', color: '#fff' };
+        return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span><span class="track"><i style="width:' + Math.max(3, Math.round(100 * r.secs / (NOTA_MAX / 1000))) + '%"></i></span><span class="pts">' + r.secs.toFixed(1) + ' s · +' + r.pts + '</span></li>';
+      }).join('') + '</ol></div>';
+    }
+    const head = ph === 'notaListen' ? '¡Escucha la nota!' : '¡Cántala y aguanta!';
+    return topbar() + '<div class="pulso-head">' + head + '</div><div class="nota-bars">' + ps.map((p) =>
+      '<div class="nbar" style="--pc:' + p.color + '"><span class="nm">' + esc(p.name) + '</span><span class="track"><i data-nota="' + esc(p.id) + '"></i></span><span class="secs" data-notas="' + esc(p.id) + '">0,0 s</span></div>').join('') + '</div>';
+  }
+
+  function renderAsc(ph) {
+    const S = G.asc, ps = S.players.map(byId).filter(Boolean);
+    if (ph === 'ascResult') {
+      return topbar() + '<div class="scores pulso-res"><h1>El ascensor</h1><ol class="rank">' + S.rank.map((r, i) => {
+        const p = byId(r.id) || { name: '?', color: '#fff' };
+        return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span><span class="track"><i style="width:' + Math.max(3, Math.round(100 * r.x / S.L)) + '%"></i></span><span class="pts">' + (r.time != null ? r.time.toFixed(1) + ' s' : 'No llega') + ' · +' + r.pts + '</span></li>';
+      }).join('') + '</ol></div>';
+    }
+    const head = ph === 'ascCal' ? 'Calibrando voces: canta grave y luego agudo, como te diga tu móvil' : 'Sube con la voz aguda, baja con la grave… ¡y cruza los agujeros!';
+    return topbar() + '<div class="pulso-head">' + head + '</div><canvas id="ascCv" width="1760" height="' + Math.min(720, 120 + ps.length * 150) + '"></canvas>';
+  }
+
   function render() {
     let h = '';
     const ph = G.phase, D = G.duel, B = G.board;
@@ -894,7 +1245,7 @@
       h = '<div class="lobby"><section class="lobby-left"><h1 class="logo">¿Quién lo sabe?</h1>' +
         '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>' +
         '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>' +
-        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Pruebas físicas: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
+        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
@@ -972,6 +1323,18 @@
           (ph === 'pulsoPlay' ? '<div class="pulso-timer">' + timerBar() + '</div>' : '') +
           '<div class="arenas n' + Math.min(ps.length, 8) + '">' + ps.map((p) => '<div class="arena" style="--pc:' + p.color + '"><canvas data-arena="' + esc(p.id) + '" width="300" height="300"></canvas><b>' + esc(p.name) + '</b></div>').join('') + '</div>';
       }
+    } else if (ph === 'micPrep') {
+      const R = ROUNDS[G.round];
+      h = topbar() + '<div class="center-stage"><div class="cat-label">' + R.name + '</div><div class="cat-big small">¡Afinad la voz!</div>' +
+        '<p>Pulsa <b>Activar micrófono</b> en tu móvil y tenlo cerca de la boca. Tu voz no sale del móvil.</p>' + timerBar() + '</div>' + atriles('micPrep');
+    } else if (ph === 'humPrep' || ph === 'humPlay' || ph === 'humReveal') {
+      h = renderHum(ph);
+    } else if (ph.startsWith('eco')) {
+      h = renderEco(ph);
+    } else if (ph.startsWith('nota')) {
+      h = renderNota(ph);
+    } else if (ph.startsWith('asc')) {
+      h = renderAsc(ph);
     } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal') {
       h = renderBuzz(ph);
     } else if (ph === 'buzzWinner') {
@@ -1026,7 +1389,7 @@
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop : '');
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
@@ -1116,9 +1479,50 @@
       x.restore();
     });
   }
+  function drawVoice() {
+    const ph = G.phase;
+    if (ph === 'notaSing' && G.nota) {
+      stage.querySelectorAll('[data-nota]').forEach((el) => {
+        const l = G.nota.live[el.dataset.nota] || { secs: 0, on: false };
+        el.style.width = Math.min(100, 100 * l.secs / (NOTA_MAX / 1000)).toFixed(1) + '%';
+        el.classList.toggle('on', l.on);
+        const t = stage.querySelector('[data-notas="' + el.dataset.nota + '"]'); if (t) t.textContent = l.secs.toFixed(1).replace('.', ',') + ' s';
+      });
+    }
+    if (ph === 'ecoListen' || ph === 'ecoSing') {
+      const E = G.eco, dots = stage.querySelectorAll('.eco-dots i');
+      const t0 = ph === 'ecoListen' ? G.phaseEnd - G.phaseDur + 900 : E.t0 + ECO_COUNT * ECO_SPB * 1000;
+      const k = Math.floor((Date.now() - t0) / (ECO_SPB * 1000));
+      dots.forEach((d, i) => d.classList.toggle('on', !G.paused && i === k));
+      const w = document.getElementById('ecoWord');
+      if (w && ph === 'ecoSing') { const c = Math.ceil((t0 - Date.now()) / (ECO_SPB * 1000)); w.textContent = G.paused ? 'Pausa' : c > ECO_COUNT ? 'Preparados…' : c > 0 ? c : k < E.melody.length ? '¡Cantad!' : '¡Muy bien!'; }
+    }
+    const cv = ph === 'ascPlay' || ph === 'ascCal' ? document.getElementById('ascCv') : null;
+    if (cv && G.asc) {
+      const S = G.asc, x = cv.getContext('2d'), W = cv.width, H = cv.height, ps = S.players.map(byId).filter(Boolean);
+      const lh = (H - 20) / Math.max(1, ps.length), X0 = 190, sx = (W - X0 - 30) / S.L;
+      x.clearRect(0, 0, W, H);
+      ps.forEach((p, i) => {
+        const top = 10 + i * lh, ih = lh - 18, Y = (v) => top + ih - v * ih;
+        x.fillStyle = 'rgba(10,16,52,.85)'; rr(x, X0 - 10, top, W - X0 - 10, ih, 14); x.fill();
+        x.font = '34px "Lilita One"'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = p.color; x.fillText(p.name, X0 - 24, top + ih / 2);
+        S.walls.forEach((w) => {
+          const wx = X0 + w.x * sx, a = Y(Math.min(1, w.c + S.hole / 2)), b = Y(Math.max(0, w.c - S.hole / 2));
+          x.fillStyle = '#5b8cff'; x.fillRect(wx - 8, top, 16, a - top); x.fillRect(wx - 8, b, 16, top + ih - b);
+        });
+        x.fillStyle = 'rgba(255,210,63,.8)'; x.fillRect(X0 + S.L * sx - 4, top, 8, ih);
+        const pos = S.pos[p.id] || { x: 0, y: 0 }, r = S.res[p.id];
+        const bx = X0 + (r && r.time != null ? S.L : pos.x) * sx, by = Y(Math.max(0.07, Math.min(0.93, pos.y)));
+        x.beginPath(); x.arc(bx, by, Math.min(22, ih * 0.09 + 8), 0, 7); x.fillStyle = p.color; x.shadowColor = pos.b ? '#ff4d5e' : p.color; x.shadowBlur = pos.b ? 30 : 18; x.fill(); x.shadowBlur = 0;
+        if (r && r.time != null) { x.font = '30px "Lilita One"'; x.textAlign = 'right'; x.fillStyle = '#7dff9a'; x.fillText(r.time.toFixed(1) + ' s', W - 40, top + 26); }
+      });
+      if (ph === 'ascPlay' && !G.paused && Date.now() < S.t0) { x.font = '200px "Lilita One"'; x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.fillText(Math.ceil((S.t0 - Date.now()) / 1000), W / 2, H / 2); }
+    }
+  }
   function drawKara() {
     requestAnimationFrame(drawKara);
     drawArenas();
+    drawVoice();
     const cv = G.phase === 'karaSing' && G.kara && document.getElementById('roll');
     if (!cv) { lyIdx = -2; return; }
     const K = G.kara, s = QLS_SONGS.get(K.song), x = cv.getContext('2d');

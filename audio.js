@@ -361,6 +361,30 @@
     if (opts.guide) song.notes.forEach((n) => P('flute', n.m + (n.m < 60 ? 12 : 0), ts + n.t, Math.max(0.08, n.d * 0.9), 0.5, 0.15));
   }
 
+  // ---------- Retos de voz: melodía de referencia, nota y claqueta ----------
+  // Usan su propio canal (el mismo que el karaoke) para poder cortarlos de golpe.
+  function cueBus() {
+    karaokeStop();
+    const bus = ctx.createGain(); bus.gain.value = 1.1; bus.connect(master); karaBus = bus;
+    return bus;
+  }
+  const atPerf = (p) => ctx.currentTime + Math.max(0.05, (p - performance.now()) / 1000);
+  function melody(notes, startPerf, spb) {
+    if (!init()) return;
+    const bus = cueBus(), t0 = atPerf(startPerf);
+    notes.forEach((m, i) => { samp(bus, 'piano', m, t0 + i * spb, spb * 0.9, 0.55, 0.25); samp(bus, 'flute', m + 12, t0 + i * spb, spb * 0.85, 0.18, 0.15); });
+  }
+  function clicks(n, startPerf, spb) {
+    if (!init()) return;
+    const bus = cueBus(), t0 = atPerf(startPerf);
+    for (let k = 0; k < n; k++) drum(bus, 'stick', t0 + k * spb, k === 0 ? 0.9 : 0.6, 0.15);
+  }
+  function tone(m, startPerf, dur) {
+    if (!init()) return;
+    const bus = cueBus(), t0 = atPerf(startPerf);
+    samp(bus, 'piano', m, t0, dur, 0.5, 0.4); samp(bus, 'flute', m + 12, t0 + 0.05, dur - 0.1, 0.22, 0.3); samp(bus, 'strings', m, t0, dur, 0.18, 0.4);
+  }
+
   function setMusicOn(v) {
     musicOn = v;
     try { localStorage.setItem('qls-music', v ? 'on' : 'off'); } catch (e) {}
@@ -368,7 +392,7 @@
   }
 
   window.QLSAudio = {
-    init, music, sfx, setMusicOn, karaoke, karaokeStop, preload,
+    init, music, sfx, setMusicOn, karaoke, karaokeStop, preload, melody, clicks, tone,
     get musicOn() { return musicOn; },
     get unlocked() { return !!ctx && ctx.state === 'running'; }
   };
