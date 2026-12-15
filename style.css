@@ -606,3 +606,10 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .confetti i{top:-80px}
 .oro .pblock{height:380px}.plata .pblock{height:290px}.bronce .pblock{height:240px}
 .pmed{font-size:64px}.pnum{font-size:80px}.pblock{padding-top:14px}
+/* Sala: más compacta para que los botones no queden bajo los atriles con avatar */
+.lobby .tagline{margin:30px 0 12px;font-size:34px}
+.lobby .steps{margin:0 0 26px;font-size:32px}.lobby .steps li{margin:8px 0}
+.lobby .steps li::before{width:52px;height:52px}
+.lobby .tv-buttons{gap:14px 16px}
+.lobby .tv-buttons button{font-size:25px;padding:13px 26px}
+.lobby .tv-buttons button.primary{font-size:30px;padding:16px 34px}
