@@ -510,3 +510,9 @@ html.phone #acv{width:min(94vw,64vh);height:auto;border-radius:22px}
 .test-banner small{font-size:30px;font-weight:900;text-transform:uppercase;letter-spacing:3px;color:var(--gold)}
 .test-banner b{font-family:var(--disp);font-weight:400;font-size:76px;line-height:1}
 .test-banner em{font-style:normal;font-size:32px;font-weight:800;color:var(--coral)}
+/* El eco nota a nota: verde si acierta, rojo si no */
+.eco-dots i.cur{border-color:#fff;transform:scale(1.25);animation:blink 1s infinite;box-shadow:0 0 40px rgba(255,255,255,.5)}
+.eco-dots i.good{background:#2bd96b;border-color:#b9ffd0;box-shadow:0 0 40px rgba(43,217,107,.8)}
+.eco-dots i.bad{background:var(--coral);border-color:#ffc2c8;box-shadow:0 0 40px rgba(255,77,94,.8)}
+.eco-dots.ph{gap:12px;margin:18px 0}
+.eco-dots.ph i{width:34px;height:34px;border-width:3px}

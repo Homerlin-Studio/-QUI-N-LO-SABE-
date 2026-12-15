@@ -88,8 +88,7 @@
     }
     const E = S.eco;
     if (S.phase === 'ecoSing' && E && E.melody && E.startIn != null && (!eco || eco.take !== E.take)) {
-      const song = { notes: E.melody.map((m, i) => ({ m, t: i * E.spb, d: E.spb })), dur: E.melody.length * E.spb };
-      eco = { take: E.take, t0: Date.now() + E.startIn + E.count * E.spb * 1000, song, scorer: new P.Scorer(song), sent: !!E.sent, n: E.melody.length };
+      eco = { take: E.take, t0: Date.now() + E.startIn, notes: E.melody, n: E.melody.length, marks: [], seg: null, gap: 0, sent: !!E.sent, end: Date.now() + E.startIn + E.melody.length * E.noteMs + 1500 };
     }
     if (S.phase !== 'ecoSing' && eco && eco.sent) eco = null;
     const N = S.nota;
@@ -118,14 +117,27 @@
     if (!mic || !S) return;
     const now = Date.now();
     const pitchNow = () => (lv > 0.006 ? P.yin(mic.buf, mic.ctx.sampleRate) : null);
-    if (eco && !eco.sent && S.phase === 'ecoSing') {
-      const s = (now - eco.t0) / 1000, f = s >= -0.3 && s <= eco.song.dur + 0.3 ? pitchNow() : null;
-      eco.scorer.push(s, f, lv);
+    if (eco && !eco.sent && S.phase === 'ecoSing' && now >= eco.t0) {
+      // Detección nota a nota: un tramo de voz estable de 0,25 s es una nota; se compara con la de la melodía
+      // (da igual la octava, margen de un semitono). Para la siguiente hay que cortar la voz o cambiar de nota.
+      const f = lv > 0.012 ? pitchNow() : null, m = f ? P.toMidi(f) : null;
+      const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
+      const sg = eco.seg;
+      if (m != null && sg && Math.abs(m - med(sg.ms)) < 1) { sg.ms.push(m); eco.gap = 0; }
+      else if (m != null) { eco.seg = { ms: [m], done: false }; eco.gap = 0; }
+      else if (sg && ++eco.gap >= 2) eco.seg = null;
+      const cur = eco.seg;
+      if (cur && !cur.done && cur.ms.length >= 5 && eco.marks.length < eco.n) {
+        cur.done = true;
+        const k = eco.marks.length, ok = P.fold(med(cur.ms), eco.notes[k]) <= 1;
+        eco.marks.push(ok); buzz(ok ? 40 : 160);
+        send({ t: 'ecoNote', take: eco.take, k, ok });
+      }
+      const dots = document.querySelectorAll('#edots i');
+      dots.forEach((d, i) => { d.className = i < eco.marks.length ? (eco.marks[i] ? 'good' : 'bad') : i === eco.marks.length ? 'cur' : ''; });
       const cd = document.getElementById('ecd');
-      if (cd) { const c = Math.ceil(-s / (eco.song.dur / eco.n)); cd.textContent = s < 0 ? (c > 0 ? c : '') : s > eco.song.dur ? '¡Hecho!' : '¡Canta!'; }
-      const live = document.getElementById('live');
-      if (live && eco.scorer.live.length) live.textContent = Math.round(100 * eco.scorer.live.reduce((a, b) => a + b, 0) / eco.scorer.live.length) + ' %';
-      if (s > eco.song.dur + 0.4) { eco.sent = true; send({ t: 'ecoScore', take: eco.take, pct: Math.round(eco.scorer.pct() * 1000) / 1000 }); render(); }
+      if (cd) cd.textContent = eco.marks.length < eco.n ? 'Nota ' + (eco.marks.length + 1) : '¡Hecho!';
+      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; send({ t: 'ecoScore', take: eco.take, marks: eco.marks }); render(); }
     }
     if (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0) {
       const f = pitchNow(), dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
@@ -551,10 +563,10 @@
       else if (ph === 'ecoSing') {
         if (!mic) body = wait('Sin micrófono', 'Activa el micrófono para seguir jugando.');
         else if (eco && eco.sent) body = wait('¡Hecho!', 'Mira la tele…');
-        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">…</div><div class="meter"><i id="lvl"></i></div><div class="live-lab">Afinación</div><div class="live" id="live">–</div><p class="muted">Canta «la, la, la» con la claqueta. Da igual la octava.</p></section>'; }
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">Nota 1</div><div class="eco-dots ph" id="edots">' + '<i></i>'.repeat(E.n) + '</div><div class="meter"><i id="lvl"></i></div><p class="muted">Canta nota a nota, separándolas: «la… la… la…». Da igual la octava.</p></section>'; }
       } else {
-        body = E.ok ? wait('¡Afinado! ' + Math.round(100 * (E.pct || 0)) + ' %', E.more ? 'Siguiente: ' + (E.n + 1) + ' notas' : '¡Melodía más larga completada!')
-          : wait('Desafinado', 'Afinación ' + Math.round(100 * (E.pct || 0)) + ' %. Hacía falta un 45 %. Te quedas en ' + (E.best || 0) + ' notas.');
+        body = E.ok ? wait('¡Perfecto! ' + E.good + ' de ' + E.n, E.more ? 'Siguiente: ' + (E.n + 1) + ' notas' : '¡Melodía más larga completada!')
+          : wait((E.good || 0) + ' de ' + E.n + ' notas', 'Había que acertarlas todas. Te quedas en ' + (E.best || 0) + ' notas.');
       }
     } else if (ph.startsWith('nota')) {
       const N = S.nota || {};
