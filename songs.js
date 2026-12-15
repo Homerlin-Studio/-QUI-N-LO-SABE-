@@ -99,17 +99,26 @@
       ['muta d’accento', 'G4:.5 G4:.5 G4:.5 C5:.5 B4:.5 A4:1.5 R:1.5'],
       ['e di pensiero', 'A4:.5 B4:.5 C5:.5 D5:.5 B4:.5 G4:1.5 R:1.5']
     ] },
-    { id: 'sole', st: 'napolitana', t: '’O sole mio', a: 'E. di Capua, letra de G. Capurro', bpm: 76, bar: 4, k: 'C', rev: true, lines: [
-      ['Ma n’atu sole, cchiù bello, oje ne’', 'G4:1 E4:.5 F4:.5 G4:1.5 G4:.5 A4:.5 G4:.5 F4:.5 E4:.5 D4:2'],
-      ['’o sole mio sta ’nfronte a te!', 'F4:1 D4:.5 E4:.5 F4:1.5 F4:.5 G4:.5 F4:.5 E4:.5 D4:.5 C4:2'],
-      ['’O sole, ’o sole mio', 'C5:1.5 B4:.5 A4:1 G4:1 C5:1.5 B4:.5 A4:2'],
-      ['sta ’nfronte a te, sta ’nfronte a te!', 'G4:.5 A4:.5 G4:.5 F4:.5 E4:1 D4:1 G4:.5 F4:.5 E4:.5 D4:.5 C4:2']
+    { id: 'sole', st: 'napolitana', t: '’O sole mio', a: 'E. di Capua, letra de G. Capurro', bpm: 72, bar: 2, k: 'G',
+      src: 'IMSLP/Petrucci PMLUS05083 (canto y piano), estribillo',
+      ch: 'G G G D7 D7 D7 D7 G G Cm Cm G G D7 D7 G', lines: [
+      ['Ma n’atu sole', 'R:.5 G5:.5 G5:.5 F#5:.5 D5:2.5'],
+      ['cchiù bello, oje ne’,', 'F#5:.5 F#5:.5 E5:.5 C5:2.5'],
+      ['’o sole mio', 'F#5:.5 F#5:.5 E5:.5 C5:1 C5:1.5'],
+      ['sta ’nfronte a te!', 'A4:.5 B4:.5 C5:.5 D5:3 R:.5'],
+      ['’O sole, ’o sole mio', 'D5:.5 Eb5:2.5 C5:.5 G5:.5 Eb5:.5 D5:1 D5:1.5'],
+      ['sta ’nfronte a te,', 'B4:.5 A4:.5 G4:.5 D5:2'],
+      ['sta ’nfronte a te!', 'D5:.5 B4:.5 A4:.75 F#4:.25 G4:2']
     ] },
-    { id: 'funiculi', st: 'napolitana', t: 'Funiculì, funiculà', a: 'L. Denza, letra de P. Turco', bpm: 126, bar: 2, k: 'C', rev: true, lines: [
-      ['Jammo, jammo, ’ncoppa jammo jà', 'C4:1 C4:1 E4:1 E4:1 G4:.5 G4:.5 E4:.5 C4:.5 G4:2'],
-      ['jammo, jammo, ’ncoppa jammo jà', 'D4:1 D4:1 F4:1 F4:1 A4:.5 A4:.5 F4:.5 D4:.5 G4:2'],
-      ['Funiculì, funiculà', 'G4:.5 G4:.5 G4:.5 C5:1.5 G4:.5 G4:.5 G4:.5 C5:1.5'],
-      ['funiculì, funiculà!', 'C5:.5 B4:.5 A4:.5 G4:1.5 F4:.5 E4:.5 D4:.5 C4:1.5']
+    { id: 'funiculi', st: 'tarantela', t: 'Funiculì, funiculà', a: 'L. Denza, letra de P. Turco', bpm: 300, bar: 6, ci: 12, k: 'Eb',
+      src: 'IMSLP 148203 (Ricordi, canto y piano), estribillo; compás 6/8 contado en corcheas',
+      ch: 'Bb7 Bb7 Bb7 Bb7 Bb7 Bb7 Bb7 Eb G7 Cm G7 Cm Bb7 Eb7 Bb7 Eb', lines: [
+      ['Jammo, jammo,', 'D5:3 C5:1 R:2 D5:3 C5:1 R:2'],
+      ['’ncoppa jammo jà,', 'Eb5:2 D5:1 C5:2 Eb5:1 D5:4 R:2'],
+      ['jammo, jammo,', 'D5:3 C5:1 R:2 D5:3 C5:1 R:2'],
+      ['’ncoppa jammo jà!', 'Eb5:2 D5:1 C5:2 Eb5:1 Bb4:1 R:1'],
+      ['Funiculì, funiculà, funiculì, funiculà!', 'G4:1 G4:2 G4:1 G4:2 G4:1 G4:2 G4:1 G4:2 G4:1 G4:2 G4:1 G4:2 G4:1 G4:2 G4:1 Eb5:6'],
+      ['’Ncoppa jammo jà, funiculì, funiculà!', 'F5:2 Eb5:1 C5:2 Eb5:1 Bb4:1 R:1 G4:1 G4:2 Ab4:1 Bb4:2 Ab4:1 G4:2 F4:1 Eb4:1 R:5']
     ] },
     { id: 'cucaracha', st: 'marcha', t: 'La cucaracha', a: 'Tradicional', bpm: 152, bar: 2, k: 'F', lines: [
       ['La cucaracha, la cucaracha', 'C4:.5 C4:.5 C4:.5 F4:1.5 A4:1 R:.5 C4:.5 C4:.5 C4:.5 F4:1.5 A4:1.5 R:.5'],
@@ -117,13 +126,14 @@
       ['porque no tiene, porque le falta', 'C4:.5 C4:.5 C4:.5 E4:1.5 G4:1 R:.5 C4:.5 C4:.5 C4:.5 E4:1.5 G4:1.5 R:.5'],
       ['las dos patitas de atrás', 'C5:1 D5:.5 C5:.5 Bb4:.5 A4:.5 G4:.5 F4:2 R:1']
     ] },
-    { id: 'susanna', st: 'pop', t: 'Oh! Susanna', a: 'Stephen Foster', bpm: 120, bar: 4, k: 'C', lines: [
-      ['I come from Alabama with a banjo on my knee', 'C4:.5 D4:.5 E4:1 G4:1 G4:1.5 A4:.5 G4:1 E4:1 C4:1.5 D4:.5 E4:1 E4:1 D4:1 C4:1 D4:3'],
-      ['I’m going to Louisiana, my true love for to see', 'C4:.5 D4:.5 E4:1 G4:1 G4:1.5 A4:.5 G4:1 E4:1 C4:1.5 D4:.5 E4:1 E4:1 D4:1 D4:1 C4:3'],
-      ['Oh! Susanna, oh don’t you cry for me', 'F4:2 F4:1 A4:1 A4:2 A4:1 G4:1 G4:1 E4:1 C4:1 D4:1 R:2'],
-      ['for I come from Alabama with a banjo on my knee', 'C4:.5 D4:.5 E4:1 G4:1 G4:1.5 A4:.5 G4:1 E4:1 C4:1.5 D4:.5 E4:1 E4:1 D4:1 D4:1 C4:3']
+    { id: 'susanna', st: 'marcha', t: 'Oh! Susanna', a: 'Stephen Foster', bpm: 104, bar: 2, k: 'G',
+      src: 'IMSLP 743367 (edición original de 1848), estribillo (voz «Air»)',
+      ch: 'C C G D7 G G D7 G', lines: [
+      ['Oh! Susanna, oh don’t you cry for me,', 'C5:1 C5:1 E5:.5 E5:1 E5:.5 D5:.5 D5:.5 B4:.5 G4:.5 A4:1 R:.5'],
+      ['I’ve come from Alabama with my banjo on my knee.', 'G4:.25 A4:.25 B4:.5 D5:.5 D5:.5 E5:.5 D5:.5 B4:.5 G4:.5 A4:.5 B4:.5 B4:.5 A4:.5 A4:.5 G4:1 R:1']
     ] },
-    { id: 'jingle', st: 'pop', t: 'Jingle Bells', a: 'James Lord Pierpont', bpm: 132, bar: 4, k: 'C', lines: [
+    { id: 'jingle', st: 'pop', t: 'Jingle Bells', a: 'James Lord Pierpont', bpm: 132, bar: 4, k: 'C',
+      ch: 'C C C C F C D7 G7 C C C C F C G7 C', lines: [
       ['Jingle bells, jingle bells, jingle all the way', 'E4:1 E4:1 E4:2 E4:1 E4:1 E4:2 E4:1 G4:1 C4:1.5 D4:.5 E4:4'],
       ['Oh what fun it is to ride in a one-horse open sleigh, hey!', 'F4:1 F4:1 F4:1.5 F4:.5 F4:1 E4:1 E4:1 E4:.5 E4:.5 E4:1 D4:1 D4:1 E4:1 D4:2 G4:2'],
       ['Jingle bells, jingle bells, jingle all the way', 'E4:1 E4:1 E4:2 E4:1 E4:1 E4:2 E4:1 G4:1 C4:1.5 D4:.5 E4:4'],
@@ -206,13 +216,26 @@
     });
     const beats = Math.ceil(beat / s.bar) * s.bar;
     const ms = notes.map((n) => n.m);
-    const out = Object.assign({}, s, { spb, notes, lines, beats, countIn: s.bar * Math.ceil(4 / s.bar), dur: beats * spb, lo: Math.min(...ms), hi: Math.max(...ms), chords: harmonize(s, notes, beats) });
+    const out = Object.assign({}, s, { spb, notes, lines, beats, countIn: s.ci || s.bar * Math.ceil(4 / s.bar), dur: beats * spb, lo: Math.min(...ms), hi: Math.max(...ms), chords: harmonize(s, notes, beats) });
     cache[s.id] = out;
     return out;
   }
 
   // Acompañamiento automático: elige para cada compás el acorde de la tonalidad que mejor encaja con la melodía.
+  // Acordes escritos a mano (sacados de la partitura): 'G G D7 Cm ...', uno por compás.
+  const QUAL = { '': [0, 4, 7], m: [0, 3, 7], '7': [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11], dim: [0, 3, 6], dim7: [0, 3, 6, 9], aug: [0, 4, 8], '6': [0, 4, 7, 9], m6: [0, 3, 7, 9] };
+  function parseChord(c) {
+    const m = /^([A-G])([#b]?)(.*)$/.exec(c);
+    if (!m || !QUAL[m[3]]) throw new Error('Acorde desconocido: ' + c);
+    return { root: (PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + 12) % 12, iv: QUAL[m[3]] };
+  }
+
   function harmonize(s, notes, beats) {
+    if (s.ch) {
+      const list = s.ch.trim().split(/\s+/).map(parseChord), bars = beats / s.bar, out = [];
+      for (let i = 0; i < bars; i++) out.push(list[i % list.length]);
+      return out;
+    }
     const key = PC[s.k[0]] + (s.k[1] === '#' ? 1 : s.k[1] === 'b' ? -1 : 0);
     const cands = s.minor
       ? [[0, [0, 3, 7], 0], [5, [0, 3, 7], 0.15], [7, [0, 4, 7, 10], 0.1], [3, [0, 4, 7], 0.25], [8, [0, 4, 7], 0.3]]

@@ -336,6 +336,14 @@
           drum(bus, 'tamb', at(k + 0.5), 0.35);
           if (k === 0) drum(bus, 'kick', at(k), 0.4);
         }
+      } else if (st === 'tarantela') {
+        // 6/8 contado en corcheas: bajo en 1 y 4, guitarra en las demás, pandereta continua.
+        for (let k = 0; k < B; k++) {
+          if (k % 3 === 0) { P('bass', k ? fifth : bs, at(k), spb * 1.6, 0.75); drum(bus, 'kick', at(k), k ? 0.35 : 0.55); }
+          else chordAt('guitar', vc, at(k), spb * 0.8, k % 3 === 1 ? 0.2 : 0.16, 0.01);
+          drum(bus, 'tamb', at(k), k % 3 === 0 ? 0.4 : 0.22);
+        }
+        chordAt('accordion', vc, at(0), spb * B * 0.95, 0.06);
       } else if (st === 'napolitana') {
         const arp = [vc[0], vc[1], vc[2], vc[1]];
         for (let k = 0; k < B * 2; k++) P('guitar', arp[k % 4] + (k % 4 === 2 ? 12 : 0), at(k / 2), spb * 0.6, 0.2);
@@ -346,7 +354,7 @@
       if (bar === 0) drum(bus, 'crash', at(0), 0.25, 2);
     });
     // Final: acorde de tónica con platillo.
-    const tEnd = ts + song.beats * spb, fin = song.chords[0], fv = voicing(fin);
+    const tEnd = ts + song.beats * spb, fin = song.ch ? song.chords[song.chords.length - 1] : song.chords[0], fv = voicing(fin);
     chordAt('piano', fv.concat(fv[0] + 12), tEnd, 1.8, 0.28); P('bass', bassOf(fin.root), tEnd, 1.8, 0.8, 0.6);
     chordAt('strings', fv.map((m) => m + 12), tEnd, 1.8, 0.1); drum(bus, 'crash', tEnd, 0.4, 2.5); drum(bus, 'kick', tEnd, 0.8);
     // Melodía guía (modo ensayo): flauta.
