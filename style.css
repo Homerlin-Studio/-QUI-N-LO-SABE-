@@ -149,6 +149,17 @@ html.tv body{overflow:hidden;background:#000}
 .fresh .intro h1{animation:zoom .8s .5s cubic-bezier(.2,1.5,.4,1) both}
 .fresh .intro p,.fresh .intro-meta{animation:fade .6s 1.2s both}
 .fresh .intro-n{animation:pop .5s both}
+.intro.with-how h1{font-size:140px;margin:22px 0 34px}
+.how{list-style:none;margin:0;padding:0;display:flex;gap:40px;justify-content:center}
+.how li{position:relative;width:400px;padding:50px 24px 30px;border-radius:34px;background:rgba(255,255,255,.1);border:4px solid rgba(255,210,63,.55);
+  box-shadow:0 10px 0 rgba(0,0,0,.25);display:flex;flex-direction:column;align-items:center;gap:16px}
+.how b{position:absolute;top:-30px;left:50%;margin-left:-30px;width:60px;height:60px;border-radius:50%;background:var(--coral);box-shadow:0 5px 0 var(--coral2);
+  font-size:38px;font-weight:900;line-height:60px}
+.how i{font-style:normal;font-size:120px;line-height:1.1;font-family:'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif}
+.how span{font-size:42px;font-weight:900;line-height:1.15}
+.fresh .how li{animation:pop .55s var(--d) cubic-bezier(.2,1.5,.4,1) both}
+.fresh .how li i{animation:pop .55s var(--d) both,wiggle 1.6s calc(var(--d) + .6s) ease-in-out 2}
+@keyframes wiggle{25%{transform:rotate(-10deg) scale(1.1)}75%{transform:rotate(10deg) scale(1.1)}}
 @keyframes zoom{from{transform:scale(.2);opacity:0}}
 @keyframes fade{from{opacity:0;transform:translateY(20px)}}
 

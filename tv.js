@@ -21,6 +21,9 @@
     kara: null, karaOn: true, ensayo: /[?&]ensayo=1/.test(location.search)
   };
   try { G.karaOn = localStorage.getItem('qls-kara') !== 'off'; } catch (e) {}
+  // Explicación visual de cada reto al empezarlo (se activa o desactiva en la sala).
+  G.howOn = true;
+  try { G.howOn = localStorage.getItem('qls-how') !== 'off'; } catch (e) {}
   // Orden de las rondas. karaOn = «Pruebas físicas y de voz» (eco, estatuas, nota, pulso y ascensor).
   // Tararéalo no necesita micrófono ni sensores: va siempre.
   const order = () => G.karaOn ? [1, 10, 2, 11, 3, 8, 12, 4, 9, 13, 7, 5] : [1, 10, 2, 3, 4, 7, 5];
@@ -263,7 +266,7 @@
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
     if (r === 10 && online().length < 2) return startRound(after(r));
     G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
-    setPhase('intro', 7000, roundStep);
+    setPhase('intro', G.howOn && ROUNDS[r].how ? 11000 : 5000, roundStep);
   }
   function roundStep() {
     const r = G.round;
@@ -1245,14 +1248,17 @@
       h = '<div class="lobby"><section class="lobby-left"><h1 class="logo">¿Quién lo sabe?</h1>' +
         '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>' +
         '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>' +
-        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
+        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
         '<div class="url">' + esc(url.replace(/^https?:\/\//, '').replace(/\?.*$/, '')) + '</div></section></div>' + atriles('lobby');
     } else if (ph === 'intro') {
       const R = ROUNDS[G.round];
-      h = '<div class="intro"><div class="intro-n">Ronda ' + roundNo() + ' de ' + order().length + '</div><h1>' + R.name + '</h1><p>' + R.rule + '</p></div>' + atriles('intro');
+      const how = G.howOn && R.how;
+      h = '<div class="intro' + (how ? ' with-how' : '') + '"><div class="intro-n">Ronda ' + roundNo() + ' de ' + order().length + '</div><h1>' + R.name + '</h1>' +
+        (how ? '<ol class="how">' + R.how.map((s, i) => '<li style="--d:' + (1.3 + i * 0.9) + 's"><b>' + (i + 1) + '</b><i>' + s[0] + '</i><span>' + esc(s[1]) + '</span></li>').join('') + '</ol>' : '') +
+        '</div>' + atriles('intro');
     } else if (ph === 'vote') {
       h = topbar() + '<div class="center-stage"><div class="cat-label">Categoría</div><div class="cat-big">' + esc(G.cur.cat) + '</div>' +
         '<p>¿Quién crees que acertará? Vota en secreto en tu móvil.</p>' + timerBar() + '</div>' + atriles('vote');
@@ -1619,6 +1625,7 @@
     if (a === 'start' || a === 'again') startGame();
     else if (a === 'full') { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || function () {}).call(d); }
     else if (a === 'music') { A.setMusicOn(!A.musicOn); render(); }
+    else if (a === 'how') { G.howOn = !G.howOn; try { localStorage.setItem('qls-how', G.howOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a === 'kara') { G.karaOn = !G.karaOn; try { localStorage.setItem('qls-kara', G.karaOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a.startsWith('play:')) { unlockAudio(); ensayoPlay(a.slice(5)); }
     else if (a.startsWith('sp:')) { G.ensayoSp = G.ensayoSp === a.slice(3) ? null : a.slice(3); A.music(null); render(); }

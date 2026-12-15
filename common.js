@@ -12,19 +12,19 @@ window.QLS = {
   OPT_COLORS: ['#ff4d5e', '#3d8bff', '#ffc531', '#2ad1bf'],
   SHORT_CAT: { 'Ciencia y naturaleza': 'Ciencia', 'Cine y series': 'Cine', 'Arte y letras': 'Arte' },
   ROUNDS: {
-    1: { name: 'Todos a una', rule: 'Ocho preguntas rápidas. Acertar vale 100 puntos y la velocidad suma hasta 50 más.' },
-    2: { name: '¿Quién lo sabe?', rule: 'Antes de cada pregunta, vota en secreto qué rival acertará. Tu pronóstico vale 75 puntos.' },
-    3: { name: 'El duelo', rule: 'El último del marcador reta a un rival y elige categoría. Tres preguntas cara a cara. El resto apuesta por uno de los dos.' },
-    4: { name: 'El panel', rule: 'Doce casillas de 100, 200 y 300 puntos. Por turnos, cada uno elige una y todos responden. Dos esconden sorpresas.' },
-    6: { name: 'El karaoke', rule: 'Cada concursante canta un trozo de una canción con el móvil cerca de la boca. El móvil escucha la afinación y da hasta 300 puntos.' },
-    7: { name: 'El botón rojo', rule: 'Un solo pulsador. Se abre primero para Infantil, luego para Medio y luego para Experto. Quien pulsa responde: si acierta suma 100 y si falla queda eliminado. El último en pie gana 300.' },
-    8: { name: 'Las estatuas', rule: 'Baila con el móvil en la mano mientras suena la música. Cuando se pare, ¡quieto como una estatua! Quien se mueva, o deje de bailar con música, queda eliminado. El último en pie gana 300.' },
-    9: { name: 'Pulso de cirujano', rule: 'Mantén la bola en el centro de la pantalla del móvil inclinándolo con cuidado. Cuidado con los terremotos. Cuanto más tiempo en el centro, más puntos: hasta 300.' },
-    10: { name: 'Tararéalo', rule: 'Por turnos, uno recibe una canción secreta en el móvil y la tararea sin letra. Los demás eligen cuál es: acertar vale hasta 150. El que tararea gana 60 por cada acierto, pero si nadie la adivina pierde 100.' },
-    11: { name: 'El eco', rule: 'La tele toca una melodía y todos la repetís cantando a la vez, con el móvil cerca de la boca. Quien desafina queda eliminado. Cada vez es una nota más larga. El último en pie gana 300.' },
-    12: { name: 'Aguanta la nota', rule: 'Suena una nota: cántala y mantenla sin desafinar todo lo que puedas. Da igual la octava. Quien más aguante gana 300.' },
-    13: { name: 'El ascensor', rule: 'Tu voz mueve la bola: más aguda, sube; más grave, baja; en silencio, cae. Cruza los agujeros de los muros sin chocar. Quien llegue antes a la meta gana 300.' },
-    5: { name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.' }
+    1: { name: 'Todos a una', rule: 'Ocho preguntas rápidas. Acertar vale 100 puntos y la velocidad suma hasta 50 más.', how: [['❓', 'Lee la pregunta en la tele'], ['👆', 'Pulsa A, B, C o D'], ['⚡', 'Más rápido, más puntos']] },
+    2: { name: '¿Quién lo sabe?', rule: 'Antes de cada pregunta, vota en secreto qué rival acertará. Tu pronóstico vale 75 puntos.', how: [['🤫', 'Vota quién acertará'], ['👆', 'Responde la pregunta'], ['🎯', 'Si aciertas el voto: +75']] },
+    3: { name: 'El duelo', rule: 'El último del marcador reta a un rival y elige categoría. Tres preguntas cara a cara. El resto apuesta por uno de los dos.', how: [['🥊', 'El último reta a un rival'], ['⚔️', '3 preguntas cara a cara'], ['💰', 'Los demás apuestan']] },
+    4: { name: 'El panel', rule: 'Doce casillas de 100, 200 y 300 puntos. Por turnos, cada uno elige una y todos responden. Dos esconden sorpresas.', how: [['🔢', 'Elige una casilla'], ['👥', 'Todos responden'], ['🎁', 'Dos esconden sorpresa']] },
+    6: { name: 'El karaoke', rule: 'Cada concursante canta un trozo de una canción con el móvil cerca de la boca. El móvil escucha la afinación y da hasta 300 puntos.', how: [['🎤', 'Canta el trozo'], ['📈', 'Afina bien'], ['🏆', 'Hasta 300 puntos']] },
+    7: { name: 'El botón rojo', rule: 'Un solo pulsador. Se abre primero para Infantil, luego para Medio y luego para Experto. Quien pulsa responde: si acierta suma 100 y si falla queda eliminado. El último en pie gana 300.', how: [['🔴', 'Pulsa el primero'], ['🗣️', 'Responde tú solo'], ['❌', 'Si fallas, eliminado']] },
+    8: { name: 'Las estatuas', rule: 'Baila con el móvil en la mano mientras suena la música. Cuando se pare, ¡quieto como una estatua! Quien se mueva, o deje de bailar con música, queda eliminado. El último en pie gana 300.', how: [['💃', 'Con música: ¡baila!'], ['🗿', 'Sin música: ¡quieto!'], ['🏆', 'Último en pie: +300']] },
+    9: { name: 'Pulso de cirujano', rule: 'Mantén la bola en el centro de la pantalla del móvil inclinándolo con cuidado. Cuidado con los terremotos. Cuanto más tiempo en el centro, más puntos: hasta 300.', how: [['📱', 'Inclina el móvil'], ['🎯', 'Bola en el centro'], ['⏱️', 'Más tiempo, más puntos']] },
+    10: { name: 'Tararéalo', rule: 'Por turnos, uno recibe una canción secreta en el móvil y la tararea sin letra. Los demás eligen cuál es: acertar vale hasta 150. El que tararea gana 60 por cada acierto, pero si nadie la adivina pierde 100.', how: [['🤫', 'Uno recibe una canción'], ['🎵', 'La tararea sin letra'], ['👆', 'Los demás la adivinan']] },
+    11: { name: 'El eco', rule: 'La tele toca una melodía y todos la repetís cantando a la vez, con el móvil cerca de la boca. Quien desafina queda eliminado. Cada vez es una nota más larga. El último en pie gana 300.', how: [['👂', 'Escucha la melodía'], ['🎤', 'Repítela cantando'], ['❌', 'Si desafinas, eliminado']] },
+    12: { name: 'Aguanta la nota', rule: 'Suena una nota: cántala y mantenla sin desafinar todo lo que puedas. Da igual la octava. Quien más aguante gana 300.', how: [['👂', 'Escucha la nota'], ['🎤', 'Cántala sin parar'], ['⏱️', 'Quien más aguante gana']] },
+    13: { name: 'El ascensor', rule: 'Tu voz mueve la bola: más aguda, sube; más grave, baja; en silencio, cae. Cruza los agujeros de los muros sin chocar. Quien llegue antes a la meta gana 300.', how: [['⬆️', 'Voz aguda: sube'], ['⬇️', 'Voz grave: baja'], ['🧱', 'Cruza los agujeros']] },
+    5: { name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.', how: [['🪜', 'Escalera de 10 peldaños'], ['✅', 'Cada acierto, un peldaño'], ['👑', 'Primero arriba gana']] }
   },
   esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
