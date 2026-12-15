@@ -1559,6 +1559,7 @@
       x.restore();
     });
   }
+  const ascTrails = {};
   function drawVoice() {
     const ph = G.phase;
     if (ph === 'notaSing' && G.nota) {
@@ -1585,19 +1586,19 @@
     if (cv && G.asc) {
       const S = G.asc, x = cv.getContext('2d'), W = cv.width, H = cv.height, ps = S.players.map(byId).filter(Boolean);
       const lh = (H - 20) / Math.max(1, ps.length), X0 = 190, sx = (W - X0 - 30) / S.L;
+      const D = window.QLSAsc;
       x.clearRect(0, 0, W, H);
       ps.forEach((p, i) => {
-        const top = 10 + i * lh, ih = lh - 18, Y = (v) => top + ih - v * ih;
-        x.fillStyle = 'rgba(10,16,52,.85)'; rr(x, X0 - 10, top, W - X0 - 10, ih, 14); x.fill();
+        const top = 10 + i * lh, ih = lh - 18, Y = (v) => top + ih - v * ih, L0 = X0 - 10, LW = W - X0 - 10;
+        const pos = S.pos[p.id] || { x: 0, y: 0 }, r = S.res[p.id], px = r && r.time != null ? S.L : pos.x;
+        x.save(); D.rr(x, L0, top, LW, ih, 16); x.clip(); D.bg(x, L0, top, LW, ih, px, sx * 0.4); x.restore();
+        x.strokeStyle = p.color; x.lineWidth = 3; D.rr(x, L0, top, LW, ih, 16); x.stroke();
         x.font = '34px "Lilita One"'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = p.color; x.fillText(p.name, X0 - 24, top + ih / 2);
-        S.walls.forEach((w) => {
-          const wx = X0 + w.x * sx, a = Y(Math.min(1, w.c + S.hole / 2)), b = Y(Math.max(0, w.c - S.hole / 2));
-          x.fillStyle = '#5b8cff'; x.fillRect(wx - 8, top, 16, a - top); x.fillRect(wx - 8, b, 16, top + ih - b);
-        });
-        x.fillStyle = 'rgba(255,210,63,.8)'; x.fillRect(X0 + S.L * sx - 4, top, 8, ih);
-        const pos = S.pos[p.id] || { x: 0, y: 0 }, r = S.res[p.id];
-        const bx = X0 + (r && r.time != null ? S.L : pos.x) * sx, by = Y(Math.max(0.07, Math.min(0.93, pos.y)));
-        x.beginPath(); x.arc(bx, by, Math.min(22, ih * 0.09 + 8), 0, 7); x.fillStyle = p.color; x.shadowColor = pos.b ? '#ff4d5e' : p.color; x.shadowBlur = pos.b ? 30 : 18; x.fill(); x.shadowBlur = 0;
+        S.walls.forEach((w) => D.wall(x, X0 + w.x * sx, Math.max(14, 0.13 * sx), top + 2, Y(Math.min(1, w.c + S.hole / 2)), Y(Math.max(0, w.c - S.hole / 2)), top + ih - 2, px > w.x + 0.2));
+        D.finish(x, X0 + S.L * sx - 14, top + 2, ih - 4, Math.max(8, Math.min(14, ih / 10)));
+        const bx = X0 + px * sx, by = Y(Math.max(0.07, Math.min(0.93, pos.y)));
+        const tr = ascTrails[p.id] = (ascTrails[p.id] || []).concat([[px, pos.y]]).slice(-10);
+        D.ball(x, bx, by, Math.min(26, ih * 0.1 + 8), p.color, pos.b, tr.slice(0, -1).map((q) => [X0 + q[0] * sx, Y(Math.max(0.07, Math.min(0.93, q[1])))]));
         if (r && r.time != null) { x.font = '30px "Lilita One"'; x.textAlign = 'right'; x.fillStyle = '#7dff9a'; x.fillText(r.time.toFixed(1) + ' s', W - 40, top + 26); }
       });
       if (ph === 'ascPlay' && !G.paused && Date.now() < S.t0) { x.font = '200px "Lilita One"'; x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.fillText(Math.ceil((S.t0 - Date.now()) / 1000), W / 2, H / 2); }

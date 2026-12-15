@@ -191,19 +191,20 @@
     if (cv && S) {
       const x = cv.getContext('2d'), W = cv.width, H = cv.height, ppu = W / 3.2, ox = asc.x - 0.8;
       const X = (u) => (u - ox) * ppu, Y = (v) => H - 20 - v * (H - 40);
+      const D = window.QLSAsc;
       x.clearRect(0, 0, W, H);
-      x.fillStyle = '#0a1034'; x.fillRect(0, 0, W, H);
+      D.bg(x, 0, 0, W, H, asc.x, ppu);
       asc.walls.forEach((w) => {
         const wx = X(w.x); if (wx < -40 || wx > W + 40) return;
-        const a = Y(Math.min(1, w.c + asc.hole / 2)), b = Y(Math.max(0, w.c - asc.hole / 2));
-        x.fillStyle = '#5b8cff'; x.fillRect(wx - 0.08 * ppu, 0, 0.16 * ppu, a); x.fillRect(wx - 0.08 * ppu, b, 0.16 * ppu, H - b);
+        D.wall(x, wx, 0.16 * ppu, 0, Y(Math.min(1, w.c + asc.hole / 2)), Y(Math.max(0, w.c - asc.hole / 2)), H, asc.x > w.x + 0.2);
       });
-      const fx = X(asc.L); if (fx < W) { x.fillStyle = 'rgba(255,210,63,.85)'; x.fillRect(fx - 5, 0, 10, H); }
-      if (asc.target != null) { x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(X(asc.x) + 30, Y(asc.target) - 2, 60, 4); }
-      x.beginPath(); x.arc(X(asc.x), Y(asc.y), 0.11 * ppu, 0, 7); x.fillStyle = S.me.color; x.shadowColor = asc.b ? '#ff4d5e' : S.me.color; x.shadowBlur = 26; x.fill(); x.shadowBlur = 0;
+      const fx = X(asc.L); if (fx < W + 30) D.finish(x, fx, 0, H, 16);
+      if (asc.target != null) { x.setLineDash([8, 8]); x.strokeStyle = 'rgba(255,255,255,.45)'; x.lineWidth = 3; x.beginPath(); x.moveTo(X(asc.x) + 0.15 * ppu, Y(asc.target)); x.lineTo(X(asc.x) + 0.55 * ppu, Y(asc.target)); x.stroke(); x.setLineDash([]); }
+      asc.trail = (asc.trail || []).concat([[asc.x, asc.y]]).slice(-12);
+      D.ball(x, X(asc.x), Y(asc.y), 0.11 * ppu, S.me.color, asc.b, asc.trail.slice(0, -1).map((q) => [X(q[0]), Y(q[1])]));
       const t = Math.max(0, (now - asc.t0) / 1000);
-      x.font = 'bold 44px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff';
-      x.fillText(now < asc.t0 ? Math.ceil((asc.t0 - now) / 1000) : asc.done ? (asc.time != null ? '¡Meta! ' + asc.time.toFixed(1) + ' s' : 'Tiempo') : t.toFixed(1) + ' s', W / 2, 54);
+      x.font = '48px "Lilita One", sans-serif'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 10;
+      x.fillText(now < asc.t0 ? Math.ceil((asc.t0 - now) / 1000) : asc.done ? (asc.time != null ? '¡Meta! ' + asc.time.toFixed(1) + ' s' : 'Tiempo') : t.toFixed(1) + ' s', W / 2, 58); x.shadowBlur = 0;
     }
   }
   requestAnimationFrame(ascLoop);
