@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>¿Quién lo sabe?</title>
+<meta name="description" content="Concurso de preguntas para jugar en casa: la tele hace de plató y cada móvil es un pulsador.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quién lo sabe">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>
+  // ¿Tele o móvil? ?s=CODIGO es siempre móvil; ?tv=1 fuerza la tele.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var small = Math.min(screen.width, screen.height) < 700 && ('ontouchstart' in window);
+    var mode = q.has('s') ? 'phone' : (q.has('tv') || !small ? 'tv' : 'phone');
+    document.documentElement.className = mode;
+    window.QLS_MODE = mode;
+  })();
+</script>
+</head>
+<body>
+<div id="stage" class="tv-only">
+  <div class="bg" aria-hidden="true">
+    <div class="beam b1"></div><div class="beam b2"></div><div class="beam b3"></div>
+    <div class="floor"></div><div class="dots"></div>
+  </div>
+  <div id="screen" class="screen"></div>
+</div>
+<div id="app" class="phone-only"></div>
+<script src="vendor/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script src="net.js"></script>
+<script>
+  (function () {
+    var list = window.QLS_MODE === 'tv' ? ['vendor/qrcode.js', 'questions.js', 'audio.js', 'tv.js'] : ['phone.js'];
+    (function next() {
+      var src = list.shift(); if (!src) return;
+      var s = document.createElement('script'); s.src = src; s.onload = next; document.body.appendChild(s);
+    })();
+  })();
+</script>
+</body>
+</html>
