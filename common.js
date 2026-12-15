@@ -8,30 +8,18 @@ window.QLS = {
   LEVEL_ORDER: ['i', 'm', 'e'],
   COLORS: ['#ff5a3c', '#ffd23f', '#2ad1bf', '#5b8cff', '#b46cff', '#ff7ab6', '#9be15d', '#f2f2f2'],
   LETTERS: ['A', 'B', 'C', 'D'],
+  // Colores de los botones de respuesta (iguales en la tele y en el móvil).
+  OPT_COLORS: ['#ff4d5e', '#3d8bff', '#ffc531', '#2ad1bf'],
+  SHORT_CAT: { 'Ciencia y naturaleza': 'Ciencia', 'Cine y series': 'Cine', 'Arte y letras': 'Arte' },
   ROUNDS: {
-    1: { name: 'Todos a una', questions: 8, rule: 'Responde rápido: acertar vale 100 puntos y la velocidad suma hasta 50 más.' },
-    2: { name: '¿Quién lo sabe?', questions: 6, rule: 'Antes de cada pregunta, vota qué rival acertará. Tu pronóstico vale 75 puntos.' }
+    1: { name: 'Todos a una', rule: 'Ocho preguntas rápidas. Acertar vale 100 puntos y la velocidad suma hasta 50 más.' },
+    2: { name: '¿Quién lo sabe?', rule: 'Antes de cada pregunta, vota en secreto qué rival acertará. Tu pronóstico vale 75 puntos.' },
+    3: { name: 'El duelo', rule: 'El último del marcador reta a un rival y elige categoría. Tres preguntas cara a cara. El resto apuesta por uno de los dos.' },
+    4: { name: 'El panel', rule: 'Doce casillas de 100, 200 y 300 puntos. Por turnos, cada uno elige una y todos responden. Dos esconden sorpresas.' },
+    5: { name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.' }
   },
   esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  },
-  beep(kind) {
-    try {
-      const ctx = QLS._ctx || (QLS._ctx = new (window.AudioContext || window.webkitAudioContext)());
-      if (ctx.state === 'suspended') ctx.resume();
-      const notes = { join: [660, 880], ok: [523, 659, 784], tick: [440], start: [392, 523, 659, 784], bad: [220] }[kind] || [440];
-      notes.forEach((f, i) => {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = kind === 'bad' ? 'sawtooth' : 'triangle';
-        o.frequency.value = f;
-        const t = ctx.currentTime + i * 0.11;
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-        o.connect(g).connect(ctx.destination);
-        o.start(t); o.stop(t + 0.2);
-      });
-    } catch (e) {}
   },
   wakeLock() {
     const req = () => { try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {} };
