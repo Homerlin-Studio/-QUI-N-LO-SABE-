@@ -135,7 +135,7 @@
     else if (m.t === 'micReady') micReady(p, m.ok);
     else if (m.t === 'hum') onHum(p, m.c);
     else if (m.t === 'ecoScore') ecoScore(p, m);
-    else if (m.t === 'notaLive') { const N = G.nota; if (N && G.phase === 'notaSing' && m.take === N.take && N.players.includes(p.id)) N.live[p.id] = { secs: +m.secs || 0, on: !!m.on }; }
+    else if (m.t === 'notaLive') { const N = G.nota; if (N && G.phase === 'notaSing' && m.take === N.take && p.id === N.cur) N.live[p.id] = { secs: +m.secs || 0, on: !!m.on }; }
     else if (m.t === 'notaDone') notaDone(p, m);
     else if (m.t === 'asc') { const S = G.asc; if (S && G.phase === 'ascPlay' && m.take === S.take && S.players.includes(p.id)) S.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, b: !!m.b, v: !!m.v }; }
     else if (m.t === 'ascDone') ascDone(p, m);
@@ -188,6 +188,8 @@
     else if (phase === 'humReveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'ecoResult') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'ecoWinner') { A.music(null); A.sfx('win'); }
+    else if (phase === 'ecoTurn' || phase === 'notaTurn') { A.music(null); A.sfx('intro'); }
+    else if (phase === 'notaShow') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'notaResult' || phase === 'ascResult') { A.music(null); A.sfx('win'); }
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
@@ -203,7 +205,7 @@
   function unlockAudio() {
     if (A.unlocked) return;
     A.init(); A.preload();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
@@ -752,8 +754,9 @@
   }
 
   // ---------- El eco ----------
-  // Melodías inventadas por el juego (de 3 a 8 notas, todas de un pulso) dentro de una escala mayor.
-  const ECO_SPB = 0.7, ECO_LEAD = 1200, ECO_PASS = 0.45, ECO_COUNT = 4;
+  // Por turnos, uno detrás de otro: cada concursante repite melodías inventadas (de 3 notas en adelante)
+  // y cada acierto le da una nota más, hasta que desafina. Al final, ranking por notas conseguidas.
+  const ECO_SPB = 0.7, ECO_LEAD = 1200, ECO_PASS = 0.45, ECO_COUNT = 4, ECO_MIN = 3, ECO_MAX = 7;
   function ecoMelody(n) {
     const SC = [0, 2, 4, 5, 7, 9, 11, 12], root = 57 + Math.floor(Math.random() * 6);
     let d = [0, 2, 4][Math.floor(Math.random() * 3)];
@@ -768,20 +771,29 @@
     return out.map((k) => root + SC[k]);
   }
   function ecoStart(ready) {
-    G.eco = { alive: ready.slice(), out: [], n: 3, take: 0, melody: [], scores: {}, last: null, winners: [], bonus: 0, solo: ready.length === 1, t0: 0 };
-    ecoNext();
+    const order = ready.map(byId).filter(Boolean).sort((a, b) => a.score - b.score).map((p) => p.id);
+    G.eco = { players: order.slice(), order, i: -1, cur: null, n: ECO_MIN, take: 0, melody: [], score: null, best: {}, pct: {}, done: [], last: null, rank: [], t0: 0 };
+    ecoTurn();
   }
-  const ecoAlive = () => G.eco.alive.map(byId).filter((p) => p && p.online);
-  function ecoNext() {
+  function ecoTurn() {
     const E = G.eco;
-    E.alive = ecoAlive().map((p) => p.id);
-    if (!E.alive.length || (!E.solo && E.alive.length <= 1) || E.n > 8) return ecoEnd();
+    E.i++;
+    if (E.i >= E.order.length) return ecoEnd();
+    const p = byId(E.order[E.i]);
+    if (!p || !p.online) return ecoTurn();
+    Object.assign(E, { cur: p.id, n: ECO_MIN, last: null, melody: [] });
+    E.best[p.id] = 0; E.pct[p.id] = 0;
+    setPhase('ecoTurn', 4000, ecoNext);
+  }
+  function ecoNext() {
+    const E = G.eco, p = byId(E.cur);
+    if (!p || !p.online) return ecoTurn();
     E.melody = ecoMelody(E.n);
     ecoListen();
   }
   function ecoListen() {
     const E = G.eco;
-    E.take++; E.scores = {};
+    E.take++; E.score = null;
     A.melody(E.melody, performance.now() + 900, ECO_SPB);
     setPhase('ecoListen', 900 + E.melody.length * ECO_SPB * 1000 + 700, ecoSing);
   }
@@ -793,39 +805,50 @@
   }
   function ecoScore(p, m) {
     const E = G.eco;
-    if (!E || G.phase !== 'ecoSing' || m.take !== E.take || !E.alive.includes(p.id) || E.scores[p.id] != null) return;
-    E.scores[p.id] = Math.max(0, Math.min(1, +m.pct || 0));
+    if (!E || G.phase !== 'ecoSing' || m.take !== E.take || p.id !== E.cur || E.score != null) return;
+    E.score = Math.max(0, Math.min(1, +m.pct || 0));
     render();
-    if (ecoAlive().every((x) => E.scores[x.id] != null)) setTimeout(() => { if (G.phase === 'ecoSing' && !G.paused) endPhase(); }, 500);
+    setTimeout(() => { if (G.phase === 'ecoSing' && !G.paused) endPhase(); }, 500);
   }
   function ecoJudge() {
-    const E = G.eco, al = ecoAlive();
-    const fail = al.filter((p) => (E.scores[p.id] || 0) < ECO_PASS).map((p) => p.id);
-    const allFail = fail.length === al.length && al.length > 1; // si fallan todos, nadie queda fuera
-    if (!allFail) { E.alive = E.alive.filter((id) => !fail.includes(id)); E.out.push(...fail); }
-    al.forEach((p) => { if (!fail.includes(p.id)) p.score += 50; });
-    E.last = { fail: allFail ? [] : fail, allFail, n: E.n, pct: Object.assign({}, E.scores) };
-    E.n++;
-    G.anyRight = al.length > fail.length;
-    setPhase('ecoResult', 5000, ecoNext);
+    const E = G.eco, pct = E.score || 0, ok = pct >= ECO_PASS;
+    if (ok) { E.best[E.cur] = E.n; E.pct[E.cur] += pct; }
+    const more = ok && E.n < ECO_MAX;
+    E.last = { ok, pct, n: E.n, more };
+    G.anyRight = ok;
+    if (more) { E.n++; return setPhase('ecoResult', 3000, ecoNext); }
+    E.done.push(E.cur);
+    setPhase('ecoResult', 4000, ecoTurn);
   }
   function ecoEnd() {
-    const E = G.eco, w = ecoAlive();
-    E.bonus = w.length === 1 ? 300 : w.length ? 150 : 0;
-    w.forEach((p) => { p.score += E.bonus; });
-    E.winners = w.map((p) => p.id);
-    setPhase('ecoWinner', 8000, roundEnd);
+    const E = G.eco;
+    const rows = E.players.map((id) => ({ id, n: E.best[id] || 0, pct: E.pct[id] || 0 })).filter((r) => E.done.includes(r.id));
+    rows.sort((a, b) => b.n - a.n || b.pct - a.pct);
+    rows.forEach((r, i) => { r.pts = r.n ? (RANK_PTS[i] || 75) : 0; const p = byId(r.id); if (p) p.score += r.pts; });
+    E.rank = rows; E.cur = null;
+    setPhase('ecoWinner', 9000, roundEnd);
   }
 
   // ---------- Aguanta la nota ----------
-  const NOTA_MAX = 45000, NOTA_LEAD = 1000;
+  // Por turnos: cada concursante escucha la nota y la aguanta él solo. Al final, ranking por segundos.
+  const NOTA_MAX = 30000, NOTA_LEAD = 1000;
   function notaStart(ready) {
-    G.nota = { players: ready.slice(), target: 55 + Math.floor(Math.random() * 10), take: 0, live: {}, res: {}, t0: 0, rank: [] };
-    notaListen();
+    const order = ready.map(byId).filter(Boolean).sort((a, b) => a.score - b.score).map((p) => p.id);
+    G.nota = { players: order.slice(), order, i: -1, cur: null, target: 55 + Math.floor(Math.random() * 10), take: 0, live: {}, res: {}, t0: 0, rank: [] };
+    notaTurn();
+  }
+  function notaTurn() {
+    const N = G.nota;
+    N.i++;
+    if (N.i >= N.order.length) return notaEnd();
+    const p = byId(N.order[N.i]);
+    if (!p || !p.online) return notaTurn();
+    N.cur = p.id;
+    setPhase('notaTurn', 4000, notaListen);
   }
   function notaListen() {
     const N = G.nota;
-    N.take++; N.live = {}; N.res = {};
+    N.take++; N.live[N.cur] = { secs: 0, on: false };
     A.tone(N.target, performance.now() + 500, 2.6);
     setPhase('notaListen', 3700, notaSing);
   }
@@ -833,19 +856,26 @@
     const N = G.nota;
     N.t0 = Date.now() + NOTA_LEAD;
     setTimeout(() => { if (G.phase === 'notaSing') A.sfx('open'); }, NOTA_LEAD);
-    setPhase('notaSing', NOTA_LEAD + NOTA_MAX + 2000, notaEnd);
+    setPhase('notaSing', NOTA_LEAD + NOTA_MAX + 2000, notaShow);
   }
   function notaDone(p, m) {
     const N = G.nota;
-    if (!N || G.phase !== 'notaSing' || m.take !== N.take || !N.players.includes(p.id) || N.res[p.id] != null) return;
+    if (!N || G.phase !== 'notaSing' || m.take !== N.take || p.id !== N.cur || N.res[p.id] != null) return;
     N.res[p.id] = Math.max(0, Math.min(NOTA_MAX / 1000, +m.secs || 0));
     N.live[p.id] = { secs: N.res[p.id], on: false };
-    if (N.players.every((id) => N.res[id] != null || !(byId(id) || {}).online)) setTimeout(() => { if (G.phase === 'notaSing' && !G.paused) endPhase(); }, 1200);
+    setTimeout(() => { if (G.phase === 'notaSing' && !G.paused) endPhase(); }, 1200);
+  }
+  function notaShow() {
+    const N = G.nota;
+    if (N.res[N.cur] == null) N.res[N.cur] = N.live[N.cur] ? N.live[N.cur].secs : 0;
+    G.anyRight = N.res[N.cur] > 0.5;
+    setPhase('notaShow', 3500, notaTurn);
   }
   const RANK_PTS = [300, 200, 150];
   function notaEnd() {
     const N = G.nota;
-    N.rank = N.players.map((id) => ({ id, secs: N.res[id] != null ? N.res[id] : (N.live[id] ? N.live[id].secs : 0) }))
+    N.cur = null;
+    N.rank = N.players.filter((id) => N.res[id] != null).map((id) => ({ id, secs: N.res[id] }))
       .sort((a, b) => b.secs - a.secs)
       .map((r, i) => Object.assign(r, { pts: r.secs <= 0.5 ? 0 : RANK_PTS[i] || 75 }));
     N.rank.forEach((r) => { const p = byId(r.id); if (p) p.score += r.pts; });
@@ -962,13 +992,16 @@
     }
     const E = G.eco;
     if (E && G.round === 11) {
-      v.eco = { alive: E.alive.includes(p.id), n: E.melody.length, take: E.take, remain: remaining(), winners: E.winners.map((id) => mini(byId(id))), bonus: E.bonus };
-      if (G.phase === 'ecoSing' && E.alive.includes(p.id) && !G.paused) Object.assign(v.eco, { melody: E.melody, spb: ECO_SPB, count: ECO_COUNT, startIn: E.t0 - Date.now(), sent: E.scores[p.id] != null });
-      if (G.phase === 'ecoResult' && E.last) Object.assign(v.eco, { pct: E.last.pct[p.id], failed: E.last.fail.includes(p.id), allFail: E.last.allFail, fails: E.last.fail.map((id) => (byId(id) || {}).name) });
+      const mine = p.id === E.cur, cp = byId(E.cur);
+      v.eco = { mine, turn: cp ? cp.name : '', n: E.melody.length || E.n, take: E.take, remain: remaining(), best: E.best[p.id], played: E.done.includes(p.id), inGame: E.players.includes(p.id) };
+      if (G.phase === 'ecoSing' && mine && !G.paused) Object.assign(v.eco, { melody: E.melody, spb: ECO_SPB, count: ECO_COUNT, startIn: E.t0 - Date.now(), sent: E.score != null });
+      if (G.phase === 'ecoResult' && E.last) Object.assign(v.eco, E.last);
+      if (G.phase === 'ecoWinner') { const i = E.rank.findIndex((r) => r.id === p.id); v.eco.res = i >= 0 ? Object.assign({ pos: i + 1 }, E.rank[i]) : null; }
     }
     const N = G.nota;
     if (N && G.round === 12) {
-      v.nota = { playing: N.players.includes(p.id), take: N.take, target: N.target, remain: remaining() };
+      const cp = byId(N.cur);
+      v.nota = { playing: p.id === N.cur, inGame: N.players.includes(p.id), turn: cp ? cp.name : '', mySecs: N.res[p.id], take: N.take, target: N.target, remain: remaining() };
       if (G.phase === 'notaSing' && !G.paused) Object.assign(v.nota, { startIn: N.t0 - Date.now(), max: NOTA_MAX, done: N.res[p.id] != null });
       if (G.phase === 'notaResult') { const i = N.rank.findIndex((r) => r.id === p.id); v.nota.res = i >= 0 ? Object.assign({ pos: i + 1 }, N.rank[i]) : null; }
     }
@@ -1088,15 +1121,20 @@
       }
       else if (G.round === 11 && G.eco && mode.startsWith('eco')) {
         const E = G.eco;
-        if (E.out.includes(p.id) || (!E.alive.includes(p.id))) { dim = true; status = '<b class="bad">' + (E.out.includes(p.id) ? 'Eliminado' : 'Sin micro') + '</b>'; }
-        else if (mode === 'ecoSing') status = E.scores[p.id] != null ? '<b class="ok">Hecho</b>' : '<span>Cantando…</span>';
-        else if (mode === 'ecoResult' && E.last) status = '<b class="ok">' + Math.round(100 * (E.last.pct[p.id] || 0)) + ' %</b>';
-        else if (mode === 'ecoWinner') status = E.winners.includes(p.id) ? '<b class="ok">+' + E.bonus + '</b>' : '';
-        else status = '<b class="ok">En pie</b>';
+        if (!E.players.includes(p.id)) { dim = true; status = '<b class="bad">Sin micro</b>'; }
+        else if (p.id === E.cur) status = '<b class="gold">' + (mode === 'ecoListen' ? 'Escuchando' : mode === 'ecoSing' ? 'Cantando' : 'Su turno') + '</b>';
+        else if (E.done.includes(p.id)) status = '<b class="ok">' + (E.best[p.id] || 0) + ' notas</b>';
+        else { dim = true; status = '<span>Espera turno</span>'; }
       }
       else if ((G.round === 12 && G.nota && mode.startsWith('nota')) || (G.round === 13 && G.asc && mode.startsWith('asc'))) {
         const pl = (G.round === 12 ? G.nota : G.asc).players;
         if (!pl.includes(p.id)) { dim = true; status = '<b class="bad">Sin micro</b>'; }
+        else if (G.round === 12) {
+          const N = G.nota;
+          if (p.id === N.cur) status = '<b class="gold">' + (mode === 'notaSing' ? 'Cantando' : 'Su turno') + '</b>';
+          else if (N.res[p.id] != null) status = '<b class="ok">' + N.res[p.id].toFixed(1).replace('.', ',') + ' s</b>';
+          else { dim = true; status = '<span>Espera turno</span>'; }
+        }
         else status = '<span>' + (G.round === 12 ? 'Cantando' : 'En marcha') + '</span>';
       }
       else if (mode === 'karaPrep' && G.kara) {
@@ -1122,7 +1160,8 @@
     else if (G.round === 8 && G.stat) info = 'Quedan ' + G.stat.alive.length + ' · Parada ' + Math.max(1, G.stat.stop);
     else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
     else if (G.round === 10 && G.hum) info = 'Turno ' + Math.min(G.hum.i + 1, G.hum.order.length) + ' de ' + G.hum.order.length;
-    else if (G.round === 11 && G.eco) info = 'Quedan ' + G.eco.alive.length + ' · Melodía de ' + Math.min(8, Math.max(3, G.eco.melody.length || G.eco.n)) + ' notas';
+    else if (G.round === 11 && G.eco) info = 'Turno ' + Math.min(G.eco.i + 1, G.eco.order.length) + ' de ' + G.eco.order.length + (G.eco.cur ? ' · Melodía de ' + G.eco.n + ' notas' : '');
+    else if (G.round === 12 && G.nota) info = 'Turno ' + Math.min(G.nota.i + 1, G.nota.order.length) + ' de ' + G.nota.order.length;
     else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
     if (G.ensayo) return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ensayo de canciones</div></header>';
     return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ronda ' + roundNo() + ' · ' + R.name +
@@ -1197,35 +1236,43 @@
       }).join('') + '</ul>' + (ph === 'humPlay' ? '<div class="bar"><i data-timer="phase"></i></div>' : '') + '</article></div>' + banner + atriles(ph);
   }
 
+  // Pantalla «le toca a…» para los retos por turnos.
+  function turnCard(p, kicker, sub) {
+    return '<div class="cat-label">' + kicker + '</div><div class="cat-big" style="color:' + p.color + '">' + esc(p.name) + '</div><p class="stat-sub">' + sub + '</p>';
+  }
+  function rankList(title, rows, cell) {
+    return topbar() + '<div class="scores pulso-res"><h1>' + title + '</h1><ol class="rank">' + rows.map((r, i) => {
+      const p = byId(r.id) || { name: '?', color: '#fff' };
+      return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span>' + cell(r) + '</li>';
+    }).join('') + '</ol></div>';
+  }
   function renderEco(ph) {
-    const E = G.eco;
+    const E = G.eco, cp = byId(E.cur) || { name: '?', color: '#fff' };
+    if (ph === 'ecoWinner') return rankList('El eco', E.rank, (r) => '<span class="track eco-track">' + Array.from({ length: ECO_MAX }, (_, k) => '<i class="' + (k < r.n ? 'on' : '') + '"></i>').join('') + '</span><span class="pts">' + r.n + ' notas · +' + r.pts + '</span>');
     let mid = '';
-    if (ph === 'ecoListen') mid = '<div class="stat-word dance">¡Escucha!</div><div class="eco-dots">' + E.melody.map(() => '<i></i>').join('') + '</div><p class="stat-sub">Una melodía de ' + E.melody.length + ' notas</p>';
-    else if (ph === 'ecoSing') mid = '<div class="stat-word freeze" id="ecoWord">Preparados…</div><div class="eco-dots sing">' + E.melody.map(() => '<i></i>').join('') + '</div><p class="stat-sub">Cantad todos a la vez, al ritmo de la claqueta</p>';
+    const who = '<span style="color:' + cp.color + '">' + esc(cp.name) + '</span>';
+    if (ph === 'ecoTurn') mid = turnCard(cp, 'Le toca a', 'Escucha la melodía y repítela cantando. Empezamos con ' + ECO_MIN + ' notas.');
+    else if (ph === 'ecoListen') mid = '<div class="stat-word dance">¡Escucha!</div><div class="eco-dots">' + E.melody.map(() => '<i></i>').join('') + '</div><p class="stat-sub">Melodía de ' + E.melody.length + ' notas para ' + who + '</p>';
+    else if (ph === 'ecoSing') mid = '<div class="stat-word freeze" id="ecoWord">Preparados…</div><div class="eco-dots sing">' + E.melody.map(() => '<i></i>').join('') + '</div><p class="stat-sub">Canta, ' + who + ', al ritmo de la claqueta</p>';
     else if (ph === 'ecoResult') {
-      const L = E.last, f = L.fail.map(byId).filter(Boolean);
-      mid = L.allFail ? '<div class="stat-word small">¡Ha fallado todo el mundo! Nadie queda fuera</div>' :
-        f.length ? '<div class="stat-word small">Desafina' + (f.length > 1 ? 'n' : '') + '</div><div class="stat-names">' + f.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') + '</div>'
-          : '<div class="stat-word small">¡Todos afinados! +50</div>';
-    } else {
-      const w = E.winners.map(byId).filter(Boolean);
-      mid = '<div class="cat-label">' + (w.length === 1 ? 'Mejor oído del plató' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 1 ? ' small' : '') + '">' +
-        (w.length ? w.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') : 'Nadie') + '</div>' + (E.bonus ? '<div class="kara-score">+' + E.bonus + '</div>' : '');
+      const L = E.last;
+      mid = L.ok ? '<div class="stat-word small">¡Afinado! ' + Math.round(100 * L.pct) + ' %</div><p class="stat-sub">' + (L.more ? who + ' pasa a ' + (L.n + 1) + ' notas' : who + ' completa la melodía más larga') + '</p>'
+        : '<div class="stat-word small">Desafina · ' + Math.round(100 * L.pct) + ' %</div><p class="stat-sub">' + who + ' se queda en ' + (E.best[E.cur] || 0) + ' notas</p>';
     }
     return topbar() + '<div class="center-stage stat ' + ph + '">' + mid + '</div>' + atriles(ph);
   }
 
   function renderNota(ph) {
-    const N = G.nota, ps = N.players.map(byId).filter(Boolean);
-    if (ph === 'notaResult') {
-      return topbar() + '<div class="scores pulso-res"><h1>Aguanta la nota</h1><ol class="rank">' + N.rank.map((r, i) => {
-        const p = byId(r.id) || { name: '?', color: '#fff' };
-        return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span><span class="track"><i style="width:' + Math.max(3, Math.round(100 * r.secs / (NOTA_MAX / 1000))) + '%"></i></span><span class="pts">' + r.secs.toFixed(1) + ' s · +' + r.pts + '</span></li>';
-      }).join('') + '</ol></div>';
+    const N = G.nota, cp = byId(N.cur) || { name: '?', color: '#fff' };
+    if (ph === 'notaResult') return rankList('Aguanta la nota', N.rank, (r) => '<span class="track"><i style="width:' + Math.max(3, Math.round(100 * r.secs / (NOTA_MAX / 1000))) + '%"></i></span><span class="pts">' + r.secs.toFixed(1).replace('.', ',') + ' s · +' + r.pts + '</span>');
+    if (ph === 'notaTurn') return topbar() + '<div class="center-stage stat">' + turnCard(cp, 'Le toca a', 'Escucha la nota y aguántala todo lo que puedas.') + '</div>' + atriles(ph);
+    if (ph === 'notaShow') {
+      const s = N.res[N.cur] || 0;
+      return topbar() + '<div class="center-stage stat"><div class="cat-label" style="color:' + cp.color + '">' + esc(cp.name) + '</div><div class="kara-score">' + s.toFixed(1).replace('.', ',') + ' s</div></div>' + atriles(ph);
     }
     const head = ph === 'notaListen' ? '¡Escucha la nota!' : '¡Cántala y aguanta!';
-    return topbar() + '<div class="pulso-head">' + head + '</div><div class="nota-bars">' + ps.map((p) =>
-      '<div class="nbar" style="--pc:' + p.color + '"><span class="nm">' + esc(p.name) + '</span><span class="track"><i data-nota="' + esc(p.id) + '"></i></span><span class="secs" data-notas="' + esc(p.id) + '">0,0 s</span></div>').join('') + '</div>';
+    return topbar() + '<div class="pulso-head">' + head + '</div><div class="nota-bars solo"><div class="nbar" style="--pc:' + cp.color + '"><span class="nm">' + esc(cp.name) +
+      '</span><span class="track"><i data-nota="' + esc(cp.id) + '"></i></span><span class="secs" data-notas="' + esc(cp.id) + '">0,0 s</span></div></div>' + atriles(ph);
   }
 
   function renderAsc(ph) {
@@ -1501,7 +1548,7 @@
       const k = Math.floor((Date.now() - t0) / (ECO_SPB * 1000));
       dots.forEach((d, i) => d.classList.toggle('on', !G.paused && i === k));
       const w = document.getElementById('ecoWord');
-      if (w && ph === 'ecoSing') { const c = Math.ceil((t0 - Date.now()) / (ECO_SPB * 1000)); w.textContent = G.paused ? 'Pausa' : c > ECO_COUNT ? 'Preparados…' : c > 0 ? c : k < E.melody.length ? '¡Cantad!' : '¡Muy bien!'; }
+      if (w && ph === 'ecoSing') { const c = Math.ceil((t0 - Date.now()) / (ECO_SPB * 1000)); w.textContent = G.paused ? 'Pausa' : c > ECO_COUNT ? 'Preparados…' : c > 0 ? c : k < E.melody.length ? '¡Canta!' : '¡Muy bien!'; }
     }
     const cv = ph === 'ascPlay' || ph === 'ascCal' ? document.getElementById('ascCv') : null;
     if (cv && G.asc) {

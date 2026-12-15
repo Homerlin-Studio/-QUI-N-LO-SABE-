@@ -543,25 +543,31 @@
       }
     } else if (ph.startsWith('eco')) {
       const E = S.eco || {};
-      if (ph === 'ecoWinner') body = wait((E.winners || []).some((w) => w.id === me.id) ? '¡Mejor oído! +' + E.bonus : 'Fin del eco', (E.winners || []).map((w) => esc(w.name)).join(', '));
-      else if (!E.alive && ph !== 'ecoResult') body = wait('Fuera de esta prueba', 'Mira la tele: sigue hasta que quede uno.');
-      else if (ph === 'ecoListen') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Escucha!</h2><p>Memoriza la melodía de ' + E.n + ' notas. Después la cantáis todos a la vez.</p></section>';
+      if (ph === 'ecoWinner') { const r = E.res; body = wait(r ? r.pos + 'º · ' + r.n + ' notas' : 'Fin del eco', r ? '+' + r.pts + ' puntos' : ''); }
+      else if (!E.inGame) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      else if (!E.mine) body = E.played ? wait('Has llegado a ' + (E.best || 0) + ' notas', 'Ahora le toca a ' + esc(E.turn) + '.') : wait('Le toca a ' + esc(E.turn), 'Espera tu turno y escucha bien las melodías.');
+      else if (ph === 'ecoTurn') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Te toca!</h2><p>Escucha la melodía en la tele y luego cántala tú. Cada acierto, una nota más.</p></section>';
+      else if (ph === 'ecoListen') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Escucha!</h2><p>Memoriza la melodía de ' + E.n + ' notas. Después la cantas tú.</p></section>';
       else if (ph === 'ecoSing') {
         if (!mic) body = wait('Sin micrófono', 'Activa el micrófono para seguir jugando.');
-        else if (eco && eco.sent) body = wait('¡Hecho!', 'Esperando al resto…');
+        else if (eco && eco.sent) body = wait('¡Hecho!', 'Mira la tele…');
         else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">…</div><div class="meter"><i id="lvl"></i></div><div class="live-lab">Afinación</div><div class="live" id="live">–</div><p class="muted">Canta «la, la, la» con la claqueta. Da igual la octava.</p></section>'; }
       } else {
-        body = E.failed ? wait('¡Eliminado!', 'Afinación ' + Math.round(100 * (E.pct || 0)) + ' %. Hacía falta un 45 %.')
-          : wait(E.allFail ? 'Nadie ha afinado' : E.alive ? '¡Sigues! +50' : 'Mira la tele', E.pct != null ? 'Afinación ' + Math.round(100 * E.pct) + ' %' : '');
+        body = E.ok ? wait('¡Afinado! ' + Math.round(100 * (E.pct || 0)) + ' %', E.more ? 'Siguiente: ' + (E.n + 1) + ' notas' : '¡Melodía más larga completada!')
+          : wait('Desafinado', 'Afinación ' + Math.round(100 * (E.pct || 0)) + ' %. Hacía falta un 45 %. Te quedas en ' + (E.best || 0) + ' notas.');
       }
     } else if (ph.startsWith('nota')) {
       const N = S.nota || {};
-      if (!N.playing) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      const secs = (x) => x.toFixed(1).replace('.', ',');
+      if (ph === 'notaResult') { const r = N.res; body = wait(r ? r.pos + 'º · ' + secs(r.secs) + ' s' : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
+      else if (!N.inGame) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      else if (!N.playing) body = N.mySecs != null ? wait('Has aguantado ' + secs(N.mySecs) + ' s', 'Ahora le toca a ' + esc(N.turn) + '.') : wait('Le toca a ' + esc(N.turn), 'Espera tu turno.');
+      else if (ph === 'notaTurn') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Te toca!</h2><p>Escucha la nota en la tele y aguántala todo lo que puedas.</p></section>';
       else if (ph === 'notaListen') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Escucha la nota!</h2><p>Cuando acabe, cántala y aguántala sin desafinar.</p></section>';
       else if (ph === 'notaSing') {
-        if (nota && nota.done) body = wait(nota.secs.toFixed(1).replace('.', ',') + ' segundos', 'Esperando al resto…');
+        if (nota && nota.done) body = wait(secs(nota.secs) + ' segundos', 'Mira la tele…');
         else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
-      } else { const r = N.res; body = wait(r ? r.pos + 'º · ' + r.secs.toFixed(1).replace('.', ',') + ' s' : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
+      } else body = wait(N.mySecs != null ? secs(N.mySecs) + ' segundos' : 'Mira la tele', '');
     } else if (ph.startsWith('asc')) {
       const Q = S.asc || {};
       if (!Q.playing) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
