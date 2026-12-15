@@ -454,3 +454,5 @@ html.phone .ppct-lab{font-weight:800;color:var(--muted)}
 html.phone .ppct{font-family:var(--disp);font-size:56px;color:#7dff9a;line-height:1}
 .arenas.n1 .arena canvas,.arenas.n2 .arena canvas,.arenas.n3 .arena canvas,.arenas.n4 .arena canvas{width:400px;height:400px}
 #spotify-box.ens{top:auto;bottom:24px;left:auto;right:96px;transform:none}
+html.phone .sel,html.phone .out{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:14px;border:2px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#fff}
+html.phone .out{font-family:ui-monospace,Menlo,monospace;font-size:13px}

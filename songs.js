@@ -241,6 +241,7 @@
   window.QLS_SONGS = {
     list: RAW,
     get(id) { const s = RAW.find((x) => x.id === id); return s ? compile(s) : null; },
+    compileRaw(s) { delete cache[s.id]; return compile(s); },
     midi
   };
 })();
