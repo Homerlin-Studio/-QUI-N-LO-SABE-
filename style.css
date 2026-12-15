@@ -62,7 +62,7 @@ html.tv body{overflow:hidden;background:#000}
 .code{margin-top:44px;font-size:40px;font-weight:800;color:var(--muted)}
 .code b{font-family:var(--disp);font-weight:400;font-size:72px;letter-spacing:10px;color:var(--ink);margin-left:16px;vertical-align:-6px}
 .url{font-size:30px;color:var(--muted);margin-top:4px}
-.sound-hint{margin-top:16px;font-size:28px;color:var(--gold);font-weight:800;animation:blink 1.6s ease-in-out infinite}
+.sound-hint{margin-top:16px;display:inline-block;padding:10px 22px;border-radius:999px;background:rgba(255,210,63,.14);box-shadow:0 0 0 2px var(--gold) inset;font-size:28px;color:var(--gold);font-weight:800;animation:blink 1.6s ease-in-out infinite}
 @keyframes blink{50%{opacity:.35}}
 
 /* ---- Atriles ---- */

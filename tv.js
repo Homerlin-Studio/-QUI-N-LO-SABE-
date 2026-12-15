@@ -226,6 +226,12 @@
   function unlockAudio() {
     if (A.unlocked) return;
     A.init(); A.preload();
+    startSoundWhenReady(0);
+  }
+  // El navegador tarda un instante en activar el audio tras el primer toque: esperamos a que esté
+  // de verdad en marcha antes de arrancar la música de la pantalla actual (antes se perdía).
+  function startSoundWhenReady(n) {
+    if (!A.unlocked) { if (n < 50) setTimeout(() => startSoundWhenReady(n + 1), 100); return; }
     setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
@@ -1369,7 +1375,7 @@
         buttons([{ act: 'start', label: n ? (G.test ? 'Jugar el reto (' + n + ')' : 'Empezar partida (' + n + ')') : 'Esperando concursantes', primary: true, disabled: !n }].concat(G.test ? [{ act: 'tests', label: 'Cambiar de reto' }] : [{ act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }]).concat([ { act: 'host', label: 'Anfitrión: ' + (host() ? esc(host().name) : '—'), disabled: n < 2 }, { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }])) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
-        (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
+        (A.unlocked ? '' : '<div class="sound-hint">🔊 Pulsa OK en el mando o toca la pantalla para activar la música</div>') +
         '<div class="url">' + esc(url.replace(/^https?:\/\//, '').replace(/\?.*$/, '')) + '</div></section></div>' + atriles('lobby');
     } else if (ph === 'intro') {
       const R = ROUNDS[G.round];
@@ -1829,7 +1835,8 @@
 
   QLS.wakeLock();
   if (G.ensayo) G.phase = 'ensayo'; else openRoom();
+  try { A.init(); startSoundWhenReady(0); } catch (e) {}
   render();
   requestAnimationFrame(drawKara);
-  window.__qls = G; window.__qlsRender = render; window.__qlsRound = startRound; window.__qlsFinish = finish; // para pruebas
+  window.__qls = G; window.__qlsRender = render; window.__qlsRound = startRound; window.__qlsFinish = finish; window.__qlsMsg = onMessage; // para pruebas
 })();
