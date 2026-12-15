@@ -15,6 +15,7 @@
   const save = () => { try { store.setItem('qls-profile', JSON.stringify(profile)); } catch (e) {} };
 
   let lastHtml = '', net = null, S = null, status = 'idle', joined = false, deadline = 0, total = 1;
+  let finalAt = 0;
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
   function send(m) { net && net.send(m); }
@@ -394,6 +395,11 @@
         if (m.t === 'quake') { if (pul && !pul.done) { pul.vx += m.x; pul.vy += m.y; buzz(250); } return; }
         if (m.t !== 'state') return;
         const prev = S; S = m;
+        if (S.phase === 'final' && (!prev || prev.phase !== 'final')) {
+          // No destripar el podio: el móvil espera a que la tele descubra al ganador (7,4 s).
+          finalAt = Date.now() + 7400;
+          setTimeout(() => { if (S && S.phase === 'final') { const i = S.ranking.findIndex((p) => p.id === S.me.id); if (i >= 0 && i < 3) buzz([120, 60, 120, 60, 300]); lastHtml = ''; render(); } }, 7450);
+        }
         if (!prev || prev.phase !== S.phase) { pickRival = null; betOn = null; }
         if (S.q && S.phase === 'question') { deadline = Date.now() + S.q.remain; total = S.q.total; }
         else if (S.vote) { deadline = Date.now() + S.vote.remain; total = 15000; }
@@ -640,7 +646,15 @@
     } else if (ph === 'ladder') {
       body = '<section class="block center"><div class="kicker">La final</div><h2 class="huge">Peldaño ' + me.step + ' de 10</h2>' +
         '<ol class="mini-rank">' + S.ranking.map((p) => '<li style="--pc:' + p.color + '"' + (p.id === me.id ? ' class="me-row"' : '') + '><span class="dot"></span>' + esc(p.name) + '<b>' + p.step + '/10</b></li>').join('') + '</ol></section>';
-    } else if (ph === 'scores' || ph === 'final') {
+    } else if (ph === 'final' && Date.now() < finalAt) {
+      body = '<section class="block center"><div class="kicker">Gran final</div><h2 class="huge">Mira la tele…</h2><p>¡Se descubre el podio!</p><div class="drum">🥁</div></section>';
+    } else if (ph === 'final') {
+      const i = S.ranking.findIndex((p) => p.id === me.id);
+      const MED = [['🥇', '¡Oro! ¡Has ganado!', '#ffd23f'], ['🥈', '¡Plata!', '#cfd8e6'], ['🥉', '¡Bronce!', '#e08a4c']][i];
+      body = '<section class="block center">' + (MED ? '<div class="medal-big" style="--mc:' + MED[2] + '">' + MED[0] + '</div><h2 class="huge">' + MED[1] + '</h2>' : '<div class="kicker">Resultado final</div><h2 class="huge">Quedas ' + (i + 1) + 'º</h2>') +
+        '<ol class="mini-rank">' + S.ranking.map((p, k) => '<li style="--pc:' + p.color + '"' + (p.id === me.id ? ' class="me-row"' : '') + '><span>' + (['🥇', '🥈', '🥉'][k] || (k + 1) + 'º') + '</span>' + esc(p.name) + '<b>' + p.score + '</b></li>').join('') + '</ol>' +
+        (S.isHost ? '<button class="big go" data-cmd="start">Otra partida</button>' : '') + '</section>';
+    } else if (ph === 'scores') {
       const pos = S.ranking.findIndex((p) => p.id === me.id) + 1;
       body = '<section class="block center"><div class="kicker">' + (ph === 'final' ? 'Resultado final' : 'Marcador') + '</div>' +
         '<h2 class="huge">' + (ph === 'final' && S.champion === me.id ? '¡Has ganado!' : 'Vas ' + pos + 'º') + '</h2>' +

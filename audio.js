@@ -312,6 +312,29 @@
       case 'timeup':
         [0, 0.15].forEach((d) => voice(b, { type: 'square', midi: 69, t: t + d, dur: 0.12, vol: 0.1, cutoff: 3000 }));
         break;
+      case 'drumroll': { // redoble que crece durante 1,5 s
+        for (let k = 0; k < 34; k++) noise(b, t + k * 0.045, 0.07, 0.05 + k * 0.007, 1500, 'bandpass');
+        break;
+      }
+      case 'podium3': case 'podium2': { // golpe de platillo y acorde al subir cada escalón
+        const up = name === 'podium2' ? 5 : 0;
+        kick(t, 0.9); noise(b, t, 1.2, 0.22, 6000);
+        [60, 64, 67, 72].forEach((m) => brass(b, m + up, t, 0.9, 0.08));
+        break;
+      }
+      case 'cheer': { // público: ruido filtrado con aplausos
+        noise(b, t, 3.5, 0.09, 1200, 'bandpass');
+        for (let k = 0; k < 60; k++) noise(b, t + Math.random() * 3.2, 0.03, 0.05 + Math.random() * 0.05, 2500 + Math.random() * 2500, 'bandpass');
+        break;
+      }
+      case 'fireworks': { // silbido que sube y estalla
+        for (let k = 0; k < 3; k++) {
+          const s = t + k * 0.35;
+          voice(b, { type: 'sine', midi: 84, t: s, dur: 0.5, vol: 0.03, glideFrom: 70 });
+          noise(b, s + 0.5, 0.9, 0.2, 900, 'lowpass'); kick(s + 0.5, 0.5);
+        }
+        break;
+      }
       case 'win': { // fanfarria final
         const seq = [[67, 0, 0.18], [67, 0.2, 0.18], [67, 0.4, 0.18], [72, 0.6, 0.9], [71, 1.55, 0.18], [72, 1.75, 1.5]];
         seq.forEach(([m, d, l]) => { brass(b, m, t + d, l, 0.12); brass(b, m - 12, t + d, l, 0.08); });

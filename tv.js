@@ -209,7 +209,17 @@
     else if (phase === 'statResult' || phase === 'pulsoEnd') A.music(null);
     else if (phase === 'pulsoResult') { A.music(null); A.sfx('intro'); }
     else if (phase === 'karaResult') { A.music(null); A.sfx('reveal'); A.sfx(G.kara && G.kara.score >= 150 ? 'right' : 'wrong'); }
-    else if (phase === 'final') { A.music(null); A.sfx('win'); setTimeout(() => { if (G.phase === 'final') A.music('party'); }, 3600); }
+    else if (phase === 'final') {
+      A.music(null); A.sfx('drumroll');
+      const at = (s, f) => setTimeout(() => { if (G.phase === 'final') f(); }, s * 1000);
+      const n = Math.min(3, G.players.length);
+      if (n >= 3) at(POD_T[2] - 0.1, () => A.sfx('podium3'));
+      if (n >= 2) at(POD_T[1] - 0.1, () => A.sfx('podium2'));
+      at(POD_T[0] - 1.6, () => A.sfx('drumroll'));
+      at(POD_T[0] - 0.05, () => { A.sfx('win'); A.sfx('cheer'); });
+      at(POD_T[0] + 0.8, () => A.sfx('fireworks')); at(POD_T[0] + 2.2, () => A.sfx('fireworks'));
+      at(POD_T[0] + 4.2, () => A.music('party'));
+    }
     else if (music[phase]) A.music(music[phase]);
   }
   const VOICE_QUIET = ['humPlay', 'ecoListen', 'ecoSing', 'notaListen', 'notaSing', 'ascCal', 'ascPlay'];
@@ -1487,7 +1497,9 @@
           return '<div class="climber" style="--pc:' + p.color + ';--s:' + s + '"><div class="token">' + (p.pic ? '<img src="' + p.pic + '" alt="">' : esc(p.name.slice(0, 1).toUpperCase())) + '</div><div class="cname">' + esc(p.name) + '</div></div>';
         }).join('') + '</div><div class="goal">Meta</div></div>' +
         (G.qIndex === 0 ? '<div class="ladder-note">Salida según los puntos: el líder empieza en el peldaño 3.</div>' : '');
-    } else if (ph === 'scores' || ph === 'final') {
+    } else if (ph === 'final') {
+      h = ceremony();
+    } else if (ph === 'scores') {
       const r = ranking();
       const max = Math.max(1, ...r.map((p) => p.score));
       const champ = byId(G.champion);
@@ -1508,7 +1520,7 @@
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
-    if (fresh && ph === 'final') h += confetti();
+    if (ph === 'final') h += confetti(fresh ? POD_T[0] : 0);
     stage.innerHTML = h;
     applyFocus();
     paintTimers();
@@ -1544,10 +1556,34 @@
     });
   }
 
-  function confetti() {
+  // ---------- Ceremonia final: podio de oro, plata y bronce ----------
+  // Tiempos (s) en que sube cada escalón: bronce, plata y oro; después, el resto y los botones.
+  const POD_T = [7.4, 1.6, 3.8], POD_REST = 9.6;
+  function ceremony() {
+    const r = ranking(), top = r.slice(0, 3), L = G.ladder;
+    const meta = (p) => L ? (p.step || 0) + '/10 peldaños · ' + p.score + ' pts' : p.score + ' pts';
+    const MED = [['oro', '🥇', '1º'], ['plata', '🥈', '2º'], ['bronce', '🥉', '3º']];
+    const step = (i) => {
+      const p = top[i]; if (!p) return '<div class="pstep empty"></div>';
+      return '<div class="pstep ' + MED[i][0] + '" style="--pc:' + p.color + ';--d:' + POD_T[i] + 's">' +
+        '<div class="pwho">' + (i === 0 ? '<i class="pcrown">👑</i>' : '') + avatar(p, 'xl') + '<b>' + esc(p.name) + '</b><small>' + meta(p) + '</small></div>' +
+        '<div class="pblock"><span class="pmed">' + MED[i][1] + '</span><span class="pnum">' + MED[i][2] + '</span><em>' + MED[i][0] + '</em></div></div>';
+    };
+    const fw = [[18, 30, 0], [82, 26, .5], [50, 14, 1.1], [30, 52, 1.6], [70, 50, .8]].map(([x, y, d]) =>
+      '<div class="fw" style="left:' + x + '%;top:' + y + '%;--fd:' + (POD_T[0] + d) + 's">' + Array.from({ length: 18 }, (_, k) => '<i style="--a:' + k * 20 + 'deg;background:' + QLS.COLORS[(k + x) % 7] + '"></i>').join('') + '</div>').join('');
+    const champ = top[0];
+    return '<div class="ceremony" style="--t1:' + POD_T[0] + 's;--rest:' + POD_REST + 's">' +
+      '<div class="rays"></div>' + fw +
+      '<h1 class="cer-t cer-a">Y el podio es…</h1>' +
+      (champ ? '<h1 class="cer-t cer-b">¡<span style="color:' + champ.color + '">' + esc(champ.name) + '</span> gana el concurso!</h1>' : '') +
+      '<div class="podium">' + step(1) + step(0) + step(2) + '</div>' +
+      (r.length > 3 ? '<ol class="others" start="4">' + r.slice(3).map((p, i) => '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 4) + 'º</span>' + avatar(p, 'sm') + esc(p.name) + '<b>' + p.score + '</b></li>').join('') + '</ol>' : '') +
+      '<div class="cer-btns">' + buttons([{ act: 'again', label: 'Otra partida', primary: true }, { act: 'end', label: 'Volver a la sala' }]) + '</div></div>';
+  }
+  function confetti(after) {
     let c = '<div class="confetti">';
-    for (let i = 0; i < 90; i++) {
-      c += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;background:' + QLS.COLORS[i % 7] + ';animation-delay:' + (Math.random() * 3).toFixed(2) + 's;animation-duration:' + (3 + Math.random() * 3).toFixed(2) + 's;transform:rotate(' + Math.round(Math.random() * 360) + 'deg)"></i>';
+    for (let i = 0; i < 110; i++) {
+      c += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;background:' + QLS.COLORS[i % 7] + ';animation-delay:' + ((after || 0) + Math.random() * 3).toFixed(2) + 's;animation-duration:' + (3 + Math.random() * 3).toFixed(2) + 's;transform:rotate(' + Math.round(Math.random() * 360) + 'deg)"></i>';
     }
     return c + '</div>';
   }
@@ -1795,5 +1831,5 @@
   if (G.ensayo) G.phase = 'ensayo'; else openRoom();
   render();
   requestAnimationFrame(drawKara);
-  window.__qls = G; window.__qlsRender = render; window.__qlsRound = startRound; // para pruebas
+  window.__qls = G; window.__qlsRender = render; window.__qlsRound = startRound; window.__qlsFinish = finish; // para pruebas
 })();

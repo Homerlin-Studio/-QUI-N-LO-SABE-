@@ -542,3 +542,67 @@ html.phone .badge-big.small{width:76px;height:76px;margin:0;font-size:40px;box-s
 html.phone .selfie-row{display:flex;align-items:center;gap:16px}
 html.phone .selfie-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0 4px}
 html.phone .ghost-btn{border:0;border-radius:999px;padding:10px 16px;font:inherit;font-weight:900;font-size:15px;color:var(--ink);background:rgba(255,255,255,.12);box-shadow:0 0 0 1px var(--line) inset}
+
+/* ---- Ceremonia final: podio ---- */
+.ceremony{position:absolute;inset:0;overflow:hidden}
+.ceremony .rays{position:absolute;left:50%;top:58%;width:2600px;height:2600px;margin:-1300px 0 0 -1300px;border-radius:50%;opacity:.5;
+  background:repeating-conic-gradient(from 0deg,rgba(255,210,63,.28) 0 7deg,transparent 7deg 18deg);
+  -webkit-mask:radial-gradient(circle,#000 0,transparent 62%);mask:radial-gradient(circle,#000 0,transparent 62%);animation:spin 40s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cer-t{position:absolute;left:0;right:0;top:40px;margin:0;text-align:center;font-family:var(--disp);font-weight:400;font-size:100px;line-height:1.1;color:var(--gold);text-shadow:0 6px 0 var(--coral2),0 0 60px rgba(255,210,63,.5)}
+.cer-b{color:var(--ink)}.cer-b span{text-shadow:0 6px 0 rgba(0,0,0,.35),0 0 80px currentColor}
+.cer-a{display:none}
+.podium{position:absolute;left:0;right:0;bottom:130px;display:flex;justify-content:center;align-items:flex-end;gap:26px}
+.pstep{width:380px;display:flex;flex-direction:column;align-items:center}
+.pstep.empty{visibility:hidden}
+.pwho{position:relative;display:flex;flex-direction:column;align-items:center;margin-bottom:18px}
+.pwho .ava.xl{width:170px;height:170px;font-size:92px;box-shadow:0 0 0 7px var(--mc),0 0 60px var(--mc)}
+.oro .pwho .ava.xl{width:210px;height:210px;font-size:112px}
+.pwho b{font-size:56px;font-weight:900;margin-top:16px;max-width:380px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--pc);text-shadow:0 4px 0 rgba(0,0,0,.4)}
+.pwho small{font-size:26px;font-weight:800;color:var(--muted)}
+.pcrown{position:absolute;top:-70px;font-style:normal;font-size:84px;filter:drop-shadow(0 0 20px rgba(255,210,63,.9));animation:bob 1.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-12px) rotate(-6deg)}}
+.pblock{position:relative;width:100%;border-radius:22px 22px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:18px;transform-origin:bottom;
+  background:linear-gradient(180deg,var(--mc) 0,color-mix(in srgb,var(--mc) 55%,#000) 100%);box-shadow:0 0 0 4px rgba(255,255,255,.25) inset,0 -10px 60px color-mix(in srgb,var(--mc) 60%,transparent)}
+.pblock::after{content:'';position:absolute;left:0;right:0;top:0;height:40%;border-radius:inherit;background:linear-gradient(180deg,rgba(255,255,255,.35),transparent)}
+.pmed{font-size:76px;line-height:1;filter:drop-shadow(0 6px 8px rgba(0,0,0,.4))}
+.pnum{font-family:var(--disp);font-size:90px;line-height:1;color:#fff;text-shadow:0 5px 0 rgba(0,0,0,.35)}
+.pblock em{font-style:normal;font-weight:900;font-size:28px;letter-spacing:.18em;text-transform:uppercase;color:rgba(0,0,0,.55)}
+.oro{--mc:#ffd23f}.oro .pblock{height:360px}
+.plata{--mc:#cfd8e6}.plata .pblock{height:270px}
+.bronce{--mc:#e08a4c}.bronce .pblock{height:200px}
+.oro .pblock{animation:goldglow 2s ease-in-out infinite}
+@keyframes goldglow{50%{box-shadow:0 0 0 4px rgba(255,255,255,.4) inset,0 -10px 120px rgba(255,210,63,.9)}}
+.others{position:absolute;left:60px;top:250px;width:330px;list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.others li{display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:16px;background:rgba(255,255,255,.08);font-size:30px;font-weight:900}
+.others .pos{font-family:var(--disp);font-weight:400;color:var(--muted);width:46px}
+.others .ava.sm{width:44px;height:44px;font-size:24px;box-shadow:0 0 0 3px var(--pc)}
+.others b{margin-left:auto;font-family:var(--disp);font-weight:400;color:var(--gold)}
+.cer-btns{position:absolute;left:0;right:0;bottom:26px;display:flex;justify-content:center}
+.cer-btns .tv-buttons{margin:0}
+/* Fuegos artificiales */
+.fw{position:absolute;width:0;height:0}
+.fw i{position:absolute;left:-7px;top:-7px;width:14px;height:14px;border-radius:50%;box-shadow:0 0 16px currentColor;opacity:0;
+  animation:fwb 2.6s ease-out infinite;animation-delay:var(--fd2,0s)}
+.fw:nth-child(odd) i{animation-duration:3.1s}
+@keyframes fwb{0%{transform:rotate(var(--a)) translateX(0) scale(1.4);opacity:1}70%{opacity:1}100%{transform:rotate(var(--a)) translateX(230px) translateY(60px) scale(.3);opacity:0}}
+.ph-final:not(.fresh) .fw:nth-child(3n) i{--fd2:.7s}.ph-final:not(.fresh) .fw:nth-child(3n+1) i{--fd2:1.4s}
+/* Secuencia (solo la primera vez que se pinta) */
+.ph-final.fresh .cer-a{display:block;animation:cerA var(--t1) linear both}
+@keyframes cerA{0%{opacity:0;transform:scale(.7)}8%{opacity:1;transform:none}92%{opacity:1}100%{opacity:0;transform:scale(1.1)}}
+.ph-final.fresh .cer-b{animation:zoom .9s var(--t1) cubic-bezier(.2,1.5,.4,1) both}
+.ph-final.fresh .pblock{animation:rise .9s var(--d) cubic-bezier(.2,1.3,.4,1) both}
+.ph-final.fresh .oro .pblock{animation:rise .9s var(--d) cubic-bezier(.2,1.3,.4,1) both,goldglow 2s calc(var(--d) + 1s) ease-in-out infinite}
+@keyframes rise{from{transform:scaleY(0)}}
+.ph-final.fresh .pwho{animation:drop .8s calc(var(--d) + .45s) cubic-bezier(.3,1.5,.5,1) both}
+@keyframes drop{from{transform:translateY(-700px) scale(.6);opacity:0}}
+.ph-final.fresh .rays{animation:raysIn 1.2s var(--t1) ease-out both,spin 40s linear infinite}
+@keyframes raysIn{from{opacity:0;transform:scale(.3)}}
+.ph-final.fresh .fw i{animation-delay:var(--fd)}
+.ph-final.fresh .others,.ph-final.fresh .cer-btns{animation:fadeUp .7s var(--rest) ease-out both}
+@keyframes fadeUp{from{opacity:0;transform:translateY(30px)}}
+html.phone .drum{font-size:90px;margin-top:20px;animation:bob .3s ease-in-out infinite}
+html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:drop-shadow(0 0 30px var(--mc));animation:zoom .8s cubic-bezier(.2,1.5,.4,1) both}
+.confetti i{top:-80px}
+.oro .pblock{height:380px}.plata .pblock{height:290px}.bronce .pblock{height:240px}
+.pmed{font-size:64px}.pnum{font-size:80px}.pblock{padding-top:14px}
