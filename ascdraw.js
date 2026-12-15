@@ -31,18 +31,25 @@ window.QLSAsc = (function () {
   // Un bloque de muro: metal azulado con biselado y remaches; el borde del agujero lleva una luz de neón.
   function block(x, a, b, w, y0, y1, lipTop, lit) {
     const h = y1 - y0; if (h <= 1) return;
-    const g = x.createLinearGradient(a, 0, a + w, 0);
-    g.addColorStop(0, '#2b3f9e'); g.addColorStop(0.35, '#6f8dff'); g.addColorStop(0.6, '#4a66e0'); g.addColorStop(1, '#1d2a72');
-    x.fillStyle = g; rr(x, a, y0, w, h, w * 0.28); x.fill();
-    x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = Math.max(1.5, w * 0.06); x.stroke();
-    // franjas horizontales tipo paneles
-    x.strokeStyle = 'rgba(10,16,60,.35)'; x.lineWidth = Math.max(1, w * 0.05);
-    for (let yy = y0 + w * 1.2; yy < y1 - w * 0.6; yy += w * 1.2) { x.beginPath(); x.moveTo(a + w * 0.15, yy); x.lineTo(a + w * 0.85, yy); x.stroke(); }
+    const u = Math.min(w, 24); // tamaño de los detalles, igual en muros finos y en túneles largos
+    const g = x.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, '#5b78f0'); g.addColorStop(0.5, '#3a52c8'); g.addColorStop(1, '#25348f');
+    x.fillStyle = g; rr(x, a, y0, w, h, u * 0.35); x.fill();
+    // brillo lateral y borde
+    const sh = x.createLinearGradient(a, 0, a + w, 0);
+    sh.addColorStop(0, 'rgba(255,255,255,.18)'); sh.addColorStop(0.15, 'rgba(255,255,255,0)'); sh.addColorStop(0.85, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,30,.35)');
+    x.fillStyle = sh; rr(x, a, y0, w, h, u * 0.35); x.fill();
+    x.strokeStyle = 'rgba(190,205,255,.55)'; x.lineWidth = Math.max(1.5, u * 0.08); rr(x, a, y0, w, h, u * 0.35); x.stroke();
+    // juntas de paneles
+    x.strokeStyle = 'rgba(10,16,60,.4)'; x.lineWidth = Math.max(1, u * 0.06);
+    const step = u * 1.3;
+    for (let yy = y0 + step; yy < y1 - u * 0.5; yy += step) { x.beginPath(); x.moveTo(a + u * 0.2, yy); x.lineTo(a + w - u * 0.2, yy); x.stroke(); }
+    if (w > u * 2.5) for (let xx = a + w / 3; xx < a + w - 2; xx += w / 3) { x.beginPath(); x.moveTo(xx, y0 + u * 0.3); x.lineTo(xx, y1 - u * 0.3); x.stroke(); }
     // labio de neón en el borde del agujero
     const ly = lipTop ? y0 : y1, col = lit ? '#2bd96b' : '#22e0d0';
-    x.save(); x.shadowColor = col; x.shadowBlur = w * 1.4; x.fillStyle = col;
-    rr(x, a - w * 0.18, ly - w * 0.16, w * 1.36, w * 0.32, w * 0.16); x.fill(); x.restore();
-    x.fillStyle = 'rgba(255,255,255,.85)'; rr(x, a - w * 0.05, ly - w * 0.05, w * 1.1, w * 0.1, w * 0.05); x.fill();
+    x.save(); x.shadowColor = col; x.shadowBlur = u * 1.4; x.fillStyle = col;
+    rr(x, a - u * 0.12, ly - u * 0.16, w + u * 0.24, u * 0.32, u * 0.16); x.fill(); x.restore();
+    x.fillStyle = 'rgba(255,255,255,.85)'; rr(x, a + u * 0.1, ly - u * 0.05, w - u * 0.2, u * 0.1, u * 0.05); x.fill();
   }
   // Muro completo con su agujero entre ya (arriba) y yb (abajo).
   function wall(x, cx, w, top, ya, yb, bot, passed) {

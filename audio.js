@@ -48,6 +48,23 @@
     [-8, 0, 8].forEach((dt) => voice(bus, { type: 'sawtooth', midi, t, dur, vol: vol / 2, cutoff: 1800, attack: 0.03, release: 0.15, detune: dt, send: 0.5 }));
     voice(bus, { type: 'square', midi: midi + 12, t, dur, vol: vol / 4, cutoff: 2600, attack: 0.03, send: 0.4 });
   }
+  // Guitarra eléctrica distorsionada: quintas (power chords) con sierras desafinadas y saturación.
+  let distCurve = null;
+  function dist(bus, notes, t, dur, vol, muted) {
+    if (!distCurve) { distCurve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const v = i / 511.5 - 1; distCurve[i] = Math.tanh(v * 9) * 0.8; } }
+    const ws = ctx.createWaveShaper(), pre = ctx.createGain(), lp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
+    ws.curve = distCurve; pre.gain.value = 0.9;
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(muted ? 1100 : 3400, t); lp.Q.value = 0.9;
+    hp.type = 'highpass'; hp.frequency.value = 90;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005);
+    g.gain.setValueAtTime(vol, t + Math.max(0.01, dur - (muted ? 0.05 : 0.12)));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + (muted ? 0.03 : 0.12));
+    pre.connect(ws).connect(hp).connect(lp).connect(g).connect(bus);
+    notes.forEach((m) => [-9, 7].forEach((dt) => {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = dt;
+      const og = ctx.createGain(); og.gain.value = 0.35; o.connect(og).connect(pre); o.start(t); o.stop(t + dur + 0.2);
+    }));
+  }
   function kick(t, vol = 0.9) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.14);
@@ -154,6 +171,47 @@
         if (sec === 'A' && bar >= 4 && i % 2 === 1) P('guitar', ch[(i >> 1) % 3], d * 0.6, 0.16, 0.05);
       }
     },
+    // Las estatuas (versión rock): 140 bpm, Mi menor, Em–C–G–D. Guitarras distorsionadas sintetizadas,
+    // batería y bajo con muestras reales. 18 compases: riff, estribillo con solista y parón con redoble.
+    rock: {
+      bpm: 140,
+      roots: [40, 36, 43, 38], // E2 C2 G2 D2
+      lead: [
+        [[0, 71, 4], [4, 74, 2], [6, 76, 6], [12, 74, 2], [14, 71, 2]],
+        [[0, 72, 4], [4, 71, 2], [6, 67, 6], [12, 69, 2], [14, 71, 2]],
+        [[0, 74, 4], [4, 76, 2], [6, 79, 6], [12, 78, 2], [14, 76, 2]],
+        [[0, 74, 6], [6, 78, 4], [10, 81, 6]]
+      ],
+      play(s, t, d) {
+        const bar = Math.floor(s / 16) % 18, i = s % 16, c = bar % 4, root = this.roots[c];
+        const sec = bar < 8 ? 'R' : bar < 16 ? 'C' : 'X', B = danceBus || musicBus;
+        const pc = (r) => [r, r + 7, r + 12];
+        // batería
+        if (sec !== 'X') {
+          if (i === 0 || i === 8 || (sec === 'C' && i === 10) || (sec === 'R' && i === 7)) drum(B, 'kick', t, 1);
+          if (i === 4 || i === 12) drum(B, 'snare', t, 0.75);
+          if (i % 2 === 0) drum(B, sec === 'C' ? 'ohat' : 'hat', t, sec === 'C' ? 0.22 : 0.3, 0.1);
+          if (i === 0 && (bar === 0 || bar === 8 || bar === 12)) drum(B, 'crash', t, 0.55, 1.6);
+        } else {
+          if (bar === 16 && i === 0) drum(B, 'crash', t, 0.5, 1.6);
+          if (bar === 16 && i % 4 === 0) drum(B, 'kick', t, 0.9);
+          if (bar === 17) drum(B, i < 8 ? 'snare' : (i % 2 ? 'snare' : 'kick'), t, 0.35 + i * 0.035);
+        }
+        if (bar === 7 && i >= 12) drum(B, 'snare', t, 0.6);
+        // guitarra rítmica: en el riff, corcheas con la mano apagada y acentos abiertos
+        if (sec === 'R') {
+          if (i === 0 || i === 6 || i === 10) dist(B, pc(root), t, d * (i === 10 ? 5.5 : 3.5), 0.07, false);
+          else if (i % 2 === 0) dist(B, [root, root + 7], t, d * 0.9, 0.06, true);
+        } else if (sec === 'C') {
+          if (i === 0 || i === 8) dist(B, pc(root), t, d * 7.6, 0.07, false);
+          if (i === 6 || i === 14) dist(B, [root, root + 7], t, d * 0.9, 0.05, true);
+          this.lead[c].forEach((n) => { if (n[0] === i) dist(B, [n[1]], t, d * n[2] * 0.95, 0.05, false); });
+        } else if (bar === 16 && i === 0) dist(B, pc(root), t, d * 15, 0.07, false);
+        // bajo con muestra real, corcheas siguiendo la raíz
+        if (sec !== 'X' && i % 2 === 0) samp(B, 'bass', root - 12 + (sec === 'C' && i === 14 ? 7 : 0), t, d * 1.6, 0.85, 0.05);
+        if (sec === 'X' && bar === 16 && i === 0) samp(B, 'bass', root - 12, t, d * 15, 0.8, 0.3);
+      }
+    },
     // Marcador y final: celebración.
     party: {
       bpm: 126,
@@ -177,7 +235,7 @@
       try { track.play(step, nextTime, d); } catch (e) {}
       step++; nextTime += d;
     }
-    if (track === TRACKS.dance) danceStep = step;
+    if (track === TRACKS.dance || track === TRACKS.rock) danceStep = step;
   }
 
   function music(name) {
@@ -186,8 +244,8 @@
     if (t === track) return;
     // La canción de las estatuas se corta en seco y, al volver, sigue por donde iba.
     if (danceBus) { const b = danceBus; b.gain.setValueAtTime(0, ctx.currentTime); setTimeout(() => { try { b.disconnect(); } catch (e) {} }, 300); danceBus = null; }
-    if (t === TRACKS.dance) { danceBus = ctx.createGain(); danceBus.gain.value = 1; danceBus.connect(musicBus); }
-    track = t; step = t === TRACKS.dance ? danceStep : 0; nextTime = ctx.currentTime + 0.08;
+    if (t === TRACKS.dance || t === TRACKS.rock) { danceBus = ctx.createGain(); danceBus.gain.value = 1; danceBus.connect(musicBus); }
+    track = t; step = t === TRACKS.dance || t === TRACKS.rock ? danceStep : 0; nextTime = ctx.currentTime + 0.08;
     clearInterval(timer);
     if (track) timer = setInterval(scheduler, 25);
   }

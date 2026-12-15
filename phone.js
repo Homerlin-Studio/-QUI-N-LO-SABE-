@@ -100,7 +100,7 @@
     if (S.phase === 'ascCal' && Q && Q.playing && !cal) cal = { start: Date.now(), end: Date.now() + Q.calEnd, lo: [], hi: [] };
     if (S.phase === 'ascPlay' && Q && Q.playing && Q.walls && (!asc || asc.take !== Q.take)) {
       const r = calRange();
-      asc = { take: Q.take, walls: Q.walls, hole: Q.hole, L: Q.L, t0: Date.now() + Q.startIn, max: Q.max / 1000, x: 0, y: 0.3, target: null, b: false, done: !!Q.done, last: performance.now(), sent: 0, lo: r.lo, hi: r.hi, time: null };
+      asc = { take: Q.take, walls: Q.walls, hole: Q.hole, wt: Q.wt || 0.08, v: Q.v || 0.6, hist: [], L: Q.L, t0: Date.now() + Q.startIn, max: Q.max / 1000, x: 0, y: 0.3, target: null, b: false, done: !!Q.done, last: performance.now(), sent: 0, lo: r.lo, hi: r.hi, time: null };
     }
     if (S.round !== 13 || S.phase === 'ascResult') { asc = null; cal = null; }
   }
@@ -160,7 +160,10 @@
     }
     if (asc && S.phase === 'ascPlay') {
       const f = pitchNow();
-      asc.target = f && lv > 0.012 ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
+      // Mediana de las 3 últimas lecturas: quita saltos sueltos del detector de tono.
+      const raw = f && lv > 0.012 ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
+      if (raw == null) { asc.hist = []; asc.target = null; }
+      else { asc.hist = asc.hist.concat([raw]).slice(-3); asc.target = asc.hist.slice().sort((a, b) => a - b)[asc.hist.length >> 1]; }
     }
   }
   // El ascensor: la bola avanza sola; los muros la frenan si no está a la altura del agujero.
@@ -170,8 +173,8 @@
     const nowP = performance.now(), dt = Math.min(0.05, (nowP - asc.last) / 1000); asc.last = nowP;
     const now = Date.now();
     if (S && S.phase === 'ascPlay' && !S.paused && now >= asc.t0 && !asc.done) {
-      const RX = 0.12, RY = 0.05, WT = 0.08, V = 0.6;
-      if (asc.target != null) asc.y += (asc.target - asc.y) * Math.min(1, dt * 7); // en silencio la bola se queda a la misma altura
+      const RX = 0.12, RY = 0.05, WT = asc.wt, V = asc.v;
+      if (asc.target != null) asc.y += (asc.target - asc.y) * Math.min(1, dt * 5); // en silencio la bola se queda a la misma altura
       asc.y = Math.max(0, Math.min(1, asc.y));
       const w = asc.walls.find((q) => q.x + WT > asc.x - RX);
       let nx = asc.x + V * dt; asc.b = false;
@@ -185,7 +188,7 @@
       const t = (now - asc.t0) / 1000;
       if (asc.x >= asc.L) { asc.done = true; asc.time = t; send({ t: 'ascDone', take: asc.take, time: Math.round(t * 100) / 100, x: asc.L }); buzz([80, 60, 80]); render(); }
       else if (t >= asc.max) { asc.done = true; send({ t: 'ascDone', take: asc.take, time: null, x: Math.round(asc.x * 100) / 100 }); render(); }
-      if (nowP - asc.sent > 120) { asc.sent = nowP; send({ t: 'asc', take: asc.take, x: Math.round(asc.x * 100) / 100, y: Math.round(asc.y * 100) / 100, b: asc.b, v: asc.target != null }); }
+      if (nowP - asc.sent > 60) { asc.sent = nowP; send({ t: 'asc', take: asc.take, x: Math.round(asc.x * 100) / 100, y: Math.round(asc.y * 100) / 100, b: asc.b, v: asc.target != null }); }
     }
     const cv = document.getElementById('acv');
     if (cv && S) {
@@ -195,8 +198,8 @@
       x.clearRect(0, 0, W, H);
       D.bg(x, 0, 0, W, H, asc.x, ppu);
       asc.walls.forEach((w) => {
-        const wx = X(w.x); if (wx < -40 || wx > W + 40) return;
-        D.wall(x, wx, 0.16 * ppu, 0, Y(Math.min(1, w.c + asc.hole / 2)), Y(Math.max(0, w.c - asc.hole / 2)), H, asc.x > w.x + 0.2);
+        const wx = X(w.x); if (wx < -asc.wt * ppu - 40 || wx > W + asc.wt * ppu + 40) return;
+        D.wall(x, wx, 2 * asc.wt * ppu, 0, Y(Math.min(1, w.c + asc.hole / 2)), Y(Math.max(0, w.c - asc.hole / 2)), H, asc.x > w.x + asc.wt);
       });
       const fx = X(asc.L); if (fx < W + 30) D.finish(x, fx, 0, H, 16);
       if (asc.target != null) { x.setLineDash([8, 8]); x.strokeStyle = 'rgba(255,255,255,.45)'; x.lineWidth = 3; x.beginPath(); x.moveTo(X(asc.x) + 0.15 * ppu, Y(asc.target)); x.lineTo(X(asc.x) + 0.55 * ppu, Y(asc.target)); x.stroke(); x.setLineDash([]); }
@@ -583,7 +586,12 @@
       } else body = wait(N.mySecs != null ? secs(N.mySecs) + ' segundos' : 'Mira la tele', '');
     } else if (ph.startsWith('asc')) {
       const Q = S.asc || {};
-      if (!Q.playing) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      const tm = (r) => r && r.time != null ? r.time.toFixed(1).replace('.', ',') + ' s' : 'No has llegado';
+      if (ph === 'ascResult') { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
+      else if (!Q.inGame) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
+      else if (!Q.playing) body = Q.mine ? wait('Tu tiempo: ' + tm(Q.mine), 'Ahora le toca a ' + esc(Q.turn) + '.') : wait('Le toca a ' + esc(Q.turn), 'Espera tu turno.');
+      else if (ph === 'ascTurn') body = '<section class="block center"><div class="kicker">El ascensor</div><h2 class="huge">¡Te toca!</h2><p>Primero calibramos tu voz. Ten el móvil cerca de la boca.</p></section>';
+      else if (ph === 'ascShow') body = wait(tm(Q.mine), 'Mira la tele…');
       else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
       else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: se queda quieta</p></section>'; }
       else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }

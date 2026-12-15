@@ -141,7 +141,7 @@
     else if (m.t === 'ecoNote') ecoNote(p, m);
     else if (m.t === 'notaLive') { const N = G.nota; if (N && G.phase === 'notaSing' && m.take === N.take && p.id === N.cur) N.live[p.id] = { secs: +m.secs || 0, on: !!m.on }; }
     else if (m.t === 'notaDone') notaDone(p, m);
-    else if (m.t === 'asc') { const S = G.asc; if (S && G.phase === 'ascPlay' && m.take === S.take && S.players.includes(p.id)) S.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, b: !!m.b, v: !!m.v }; }
+    else if (m.t === 'asc') { const S = G.asc; if (S && G.phase === 'ascPlay' && m.take === S.take && p.id === S.cur) S.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, b: !!m.b, v: !!m.v, at: performance.now() }; }
     else if (m.t === 'ascDone') ascDone(p, m);
     else if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
@@ -184,7 +184,7 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'dance', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
@@ -192,8 +192,8 @@
     else if (phase === 'humReveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'ecoResult') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'ecoWinner') { A.music(null); A.sfx('win'); }
-    else if (phase === 'ecoTurn' || phase === 'notaTurn') { A.music(null); A.sfx('intro'); }
-    else if (phase === 'notaShow') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
+    else if (phase === 'ecoTurn' || phase === 'notaTurn' || phase === 'ascTurn') { A.music(null); A.sfx('intro'); }
+    else if (phase === 'notaShow' || phase === 'ascShow') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'notaResult' || phase === 'ascResult') { A.music(null); A.sfx('win'); }
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
@@ -209,7 +209,7 @@
   function unlockAudio() {
     if (A.unlocked) return;
     A.init(); A.preload();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
@@ -226,7 +226,7 @@
       if (G.phase === 'karaSing') { G.onEnd = null; return karaStart(); }
       if (G.phase === 'ecoListen' || G.phase === 'ecoSing') { G.onEnd = null; return ecoListen(); }
       if (G.phase === 'notaListen' || G.phase === 'notaSing') { G.onEnd = null; return notaListen(); }
-      if (G.phase === 'ascPlay') { G.onEnd = null; G.asc.take++; G.asc.res = {}; G.asc.pos = {}; return ascGo(); }
+      if (G.phase === 'ascPlay') { G.onEnd = null; G.asc.take++; delete G.asc.res[G.asc.cur]; delete G.asc.pos[G.asc.cur]; return ascGo(); }
       if (G.stat) G.stat.alive.forEach((id) => { G.stat.lastMove[id] = Date.now(); G.stat.warned[id] = false; });
     }
     focusIndex = 0; render(); sync();
@@ -547,9 +547,11 @@
     const Z = G.buzz, now = Date.now();
     const ls = LEVEL_ORDER.filter((l) => G.cur.levels[l] && aliveP().some((p) => p.level === l));
     G.cur.open = {};
-    ls.forEach((l, k) => { G.cur.open[l] = now + BUZZ_READY + k * BUZZ_GAP; });
+    // Si todos los que siguen en pie son del mismo nivel, el pulsador se abre al instante, sin retardo.
+    const ready = ls.length > 1 ? BUZZ_READY : 0;
+    ls.forEach((l, k) => { G.cur.open[l] = now + ready + k * BUZZ_GAP; });
     Z.buzzer = null; G.cur.opened = {};
-    setPhase('buzz', BUZZ_READY + (ls.length - 1) * BUZZ_GAP + 12000, buzzNobody);
+    setPhase('buzz', ready + (ls.length - 1) * BUZZ_GAP + 12000, buzzNobody);
   }
   function onBuzz(p) {
     const Z = G.buzz;
@@ -908,40 +910,55 @@
   }
 
   // ---------- El ascensor ----------
-  // Recorrido de 10 unidades con 8 muros; cada muro tiene un agujero a una altura distinta.
-  const ASC_L = 10, ASC_MAX = 60000, ASC_LEAD = 3000;
+  // Por turnos: cada concursante calibra su voz y recorre él solo un circuito de 8 muros (túneles)
+  // con un agujero a distinta altura. Gana quien llegue antes a la meta; al final, ranking.
+  const ASC_L = 14, ASC_MAX = 45000, ASC_LEAD = 2000, ASC_WT = 0.3, ASC_V = 0.8;
   function ascCourse() {
     const w = []; let prev = 0.5;
     for (let i = 0; i < 8; i++) {
       let c, k = 0;
-      do { c = 0.18 + Math.random() * 0.64; k++; } while (k < 20 && Math.abs(c - prev) < 0.28);
-      prev = c; w.push({ x: 1.5 + i, c: Math.round(c * 100) / 100 });
+      do { c = 0.2 + Math.random() * 0.6; k++; } while (k < 20 && Math.abs(c - prev) < 0.28);
+      prev = c; w.push({ x: 1.8 + i * 1.5, c: Math.round(c * 100) / 100 });
     }
     return w;
   }
   function ascStart(ready) {
-    G.asc = { players: ready.slice(), walls: ascCourse(), hole: 0.34, L: ASC_L, take: 1, pos: {}, res: {}, t0: 0, rank: [] };
-    setPhase('ascCal', 10000, ascGo);
+    const order = ready.map(byId).filter(Boolean).sort((a, b) => a.score - b.score).map((p) => p.id);
+    // El mismo circuito para todos, para que la comparación sea justa.
+    G.asc = { players: order.slice(), order, i: -1, cur: null, walls: ascCourse(), hole: 0.34, wt: ASC_WT, v: ASC_V, L: ASC_L, take: 0, pos: {}, res: {}, t0: 0, rank: [] };
+    ascTurn();
+  }
+  function ascTurn() {
+    const S = G.asc;
+    S.i++;
+    if (S.i >= S.order.length) return ascEnd();
+    const p = byId(S.order[S.i]);
+    if (!p || !p.online) return ascTurn();
+    S.cur = p.id; S.take++;
+    setPhase('ascTurn', 3500, () => setPhase('ascCal', 6500, ascGo));
   }
   function ascGo() {
     const S = G.asc;
     S.t0 = Date.now() + ASC_LEAD;
-    setPhase('ascPlay', ASC_LEAD + ASC_MAX + 1500, ascEnd);
+    setPhase('ascPlay', ASC_LEAD + ASC_MAX + 1500, ascShow);
   }
   function ascDone(p, m) {
     const S = G.asc;
-    if (!S || G.phase !== 'ascPlay' || m.take !== S.take || !S.players.includes(p.id) || S.res[p.id]) return;
+    if (!S || G.phase !== 'ascPlay' || m.take !== S.take || p.id !== S.cur || S.res[p.id]) return;
     S.res[p.id] = { time: m.time == null ? null : Math.max(0, +m.time || 0), x: Math.max(0, Math.min(ASC_L, +m.x || 0)) };
-    if (m.time != null) A.sfx('right');
+    A.sfx(m.time != null ? 'right' : 'wrong');
     render();
-    if (S.players.every((id) => S.res[id] || !(byId(id) || {}).online)) setTimeout(() => { if (G.phase === 'ascPlay' && !G.paused) endPhase(); }, 1500);
+    setTimeout(() => { if (G.phase === 'ascPlay' && !G.paused) endPhase(); }, 1200);
+  }
+  function ascShow() {
+    const S = G.asc;
+    if (!S.res[S.cur]) S.res[S.cur] = { time: null, x: S.pos[S.cur] ? S.pos[S.cur].x : 0 };
+    setPhase('ascShow', 3500, ascTurn);
   }
   function ascEnd() {
     const S = G.asc;
-    const rows = S.players.map((id) => {
-      const r = S.res[id] || { time: null, x: S.pos[id] ? S.pos[id].x : 0 };
-      return { id, time: r.time, x: r.x };
-    });
+    S.cur = null;
+    const rows = S.players.filter((id) => S.res[id]).map((id) => ({ id, time: S.res[id].time, x: S.res[id].x }));
     rows.sort((a, b) => (a.time == null) - (b.time == null) || (a.time != null ? a.time - b.time : b.x - a.x));
     let k = 0;
     rows.forEach((r) => { r.pts = r.time != null ? (RANK_PTS[k++] || 100) : Math.round(80 * r.x / ASC_L); const p = byId(r.id); if (p) p.score += r.pts; });
@@ -1032,9 +1049,10 @@
     }
     const S2 = G.asc;
     if (S2 && G.round === 13) {
-      v.asc = { playing: S2.players.includes(p.id), take: S2.take, remain: remaining() };
+      const cp = byId(S2.cur);
+      v.asc = { playing: p.id === S2.cur, inGame: S2.players.includes(p.id), turn: cp ? cp.name : '', mine: S2.res[p.id] || null, take: S2.take, remain: remaining() };
       if (G.phase === 'ascCal') v.asc.calEnd = remaining();
-      if (G.phase === 'ascPlay' && !G.paused) Object.assign(v.asc, { walls: S2.walls, hole: S2.hole, L: S2.L, startIn: S2.t0 - Date.now(), max: ASC_MAX, done: !!S2.res[p.id] });
+      if (G.phase === 'ascPlay' && !G.paused) Object.assign(v.asc, { walls: S2.walls, hole: S2.hole, wt: S2.wt, v: S2.v, L: S2.L, startIn: S2.t0 - Date.now(), max: ASC_MAX, done: !!S2.res[p.id] });
       if (G.phase === 'ascResult') { const i = S2.rank.findIndex((r) => r.id === p.id); v.asc.res = i >= 0 ? Object.assign({ pos: i + 1 }, S2.rank[i]) : null; }
     }
     const K = G.kara;
@@ -1159,8 +1177,12 @@
           if (p.id === N.cur) status = '<b class="gold">' + (mode === 'notaSing' ? 'Cantando' : 'Su turno') + '</b>';
           else if (N.res[p.id] != null) status = '<b class="ok">' + N.res[p.id].toFixed(1).replace('.', ',') + ' s</b>';
           else { dim = true; status = '<span>Espera turno</span>'; }
+        } else {
+          const Q = G.asc, r = Q.res[p.id];
+          if (p.id === Q.cur && !(mode === 'ascShow')) status = '<b class="gold">' + (mode === 'ascPlay' ? 'En marcha' : mode === 'ascCal' ? 'Calibrando' : 'Su turno') + '</b>';
+          else if (r) status = '<b class="ok">' + (r.time != null ? r.time.toFixed(1).replace('.', ',') + ' s' : 'No llega') + '</b>';
+          else { dim = true; status = '<span>Espera turno</span>'; }
         }
-        else status = '<span>' + (G.round === 12 ? 'Cantando' : 'En marcha') + '</span>';
       }
       else if (mode === 'karaPrep' && G.kara) {
         const r = G.kara.results.find((x) => x.id === p.id);
@@ -1186,6 +1208,7 @@
     else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
     else if (G.round === 10 && G.hum) info = 'Turno ' + Math.min(G.hum.i + 1, G.hum.order.length) + ' de ' + G.hum.order.length;
     else if (G.round === 11 && G.eco) info = 'Turno ' + Math.min(G.eco.i + 1, G.eco.order.length) + ' de ' + G.eco.order.length + (G.eco.cur ? ' · Melodía de ' + G.eco.n + ' notas' : '');
+    else if (G.round === 13 && G.asc) info = 'Turno ' + Math.min(G.asc.i + 1, G.asc.order.length) + ' de ' + G.asc.order.length;
     else if (G.round === 12 && G.nota) info = 'Turno ' + Math.min(G.nota.i + 1, G.nota.order.length) + ' de ' + G.nota.order.length;
     else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
     if (G.ensayo) return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ensayo de canciones</div></header>';
@@ -1225,7 +1248,7 @@
       banner = last.nobody ? '<div class="buzz-banner">Nadie ha pulsado</div>' :
         '<div class="buzz-banner ' + (last.correct ? 'ok' : 'bad') + '" style="--pc:' + (lp ? lp.color : '#fff') + '"><b>' + esc(lp ? lp.name : '') + '</b> ' + (last.correct ? 'acierta · +100' : (last.choice === null ? 'no responde' : 'falla') + ' · eliminado') + '</div>';
     }
-    return topbar() + '<div class="cat-chip">' + esc(G.cur.cat) + '</div><div class="panels n' + ls.length + ' buzzp">' + ls.map((l) => {
+    return topbar() + (banner ? '' : '<div class="cat-chip">' + esc(G.cur.cat) + '</div>') + '<div class="panels n' + ls.length + ' buzzp">' + ls.map((l) => {
       const L = G.cur.levels[l];
       const active = ph === 'buzzAnswer' ? (bz && bz.level === l) : ph === 'buzzReveal' && !last.nobody ? last.level === l : true;
       const showRight = ph === 'buzzReveal' && (last.nobody || (last.correct && last.level === l));
@@ -1302,16 +1325,17 @@
   }
 
   function renderAsc(ph) {
-    const S = G.asc, ps = S.players.map(byId).filter(Boolean);
-    if (ph === 'ascResult') {
-      return topbar() + '<div class="scores pulso-res"><h1>El ascensor</h1><ol class="rank">' + S.rank.map((r, i) => {
-        const p = byId(r.id) || { name: '?', color: '#fff' };
-        return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + esc(p.name) + '</span><span class="track"><i style="width:' + Math.max(3, Math.round(100 * r.x / S.L)) + '%"></i></span><span class="pts">' + (r.time != null ? r.time.toFixed(1) + ' s' : 'No llega') + ' · +' + r.pts + '</span></li>';
-      }).join('') + '</ol></div>';
+    const S = G.asc, cp = byId(S.cur) || { name: '?', color: '#fff' };
+    if (ph === 'ascResult') return rankList('El ascensor', S.rank, (r) => '<span class="track"><i style="width:' + Math.max(3, Math.round(100 * r.x / S.L)) + '%"></i></span><span class="pts">' + (r.time != null ? r.time.toFixed(1).replace('.', ',') + ' s' : 'No llega') + ' · +' + r.pts + '</span>');
+    if (ph === 'ascTurn') return topbar() + '<div class="center-stage stat">' + turnCard(cp, 'Le toca a', 'Primero calibra tu voz y luego cruza los túneles. Gana el tiempo más bajo.') + '</div>' + atriles(ph);
+    if (ph === 'ascShow') {
+      const r = S.res[S.cur] || {};
+      return topbar() + '<div class="center-stage stat"><div class="cat-label" style="color:' + cp.color + '">' + esc(cp.name) + '</div><div class="kara-score">' + (r.time != null ? r.time.toFixed(1).replace('.', ',') + ' s' : 'No llega') + '</div></div>' + atriles(ph);
     }
-    const head = ph === 'ascCal' ? 'Calibrando voces: canta grave y luego agudo, como te diga tu móvil' : 'Sube con la voz aguda, baja con la grave… ¡y cruza los agujeros!';
-    return topbar() + '<div class="pulso-head">' + head + '</div><canvas id="ascCv" width="1760" height="' + Math.min(720, 120 + ps.length * 150) + '"></canvas>';
+    const head = ph === 'ascCal' ? esc(cp.name) + ': canta grave y luego agudo, como te diga tu móvil' : 'Sube con la voz aguda, baja con la grave… ¡y cruza los túneles!';
+    return topbar() + '<div class="pulso-head">' + head + '</div><canvas id="ascCv" width="1760" height="560"></canvas>' + atriles(ph);
   }
+
 
   function render() {
     let h = '';
@@ -1559,7 +1583,7 @@
       x.restore();
     });
   }
-  const ascTrails = {};
+  const ascSmooth = {};
   function drawVoice() {
     const ph = G.phase;
     if (ph === 'notaSing' && G.nota) {
@@ -1584,24 +1608,26 @@
     }
     const cv = ph === 'ascPlay' || ph === 'ascCal' ? document.getElementById('ascCv') : null;
     if (cv && G.asc) {
-      const S = G.asc, x = cv.getContext('2d'), W = cv.width, H = cv.height, ps = S.players.map(byId).filter(Boolean);
-      const lh = (H - 20) / Math.max(1, ps.length), X0 = 190, sx = (W - X0 - 30) / S.L;
-      const D = window.QLSAsc;
+      const S = G.asc, x = cv.getContext('2d'), W = cv.width, H = cv.height, p = byId(S.cur) || { id: '?', color: '#fff', name: '' };
+      const D = window.QLSAsc, view = 4.2, ppu = W / view;
+      // Posición suavizada: x se predice con la velocidad de la bola; y se acerca poco a poco a la recibida.
+      const pos = S.pos[p.id] || { x: 0, y: 0.3, at: performance.now() }, r = S.res[p.id], sm = ascSmooth;
+      const nowP = performance.now();
+      if (sm.take !== S.take) Object.assign(sm, { take: S.take, x: 0, y: 0.3, last: nowP, trail: [] });
+      const dtp = Math.min(0.05, (nowP - sm.last) / 1000); sm.last = nowP;
+      const tx = r && r.time != null ? S.L : Math.min(S.L, pos.x + (pos.b || ph !== 'ascPlay' || Date.now() < S.t0 ? 0 : S.v * Math.min(0.25, (nowP - (pos.at || nowP)) / 1000)));
+      sm.x += (tx - sm.x) * Math.min(1, dtp * 10); sm.y += (pos.y - sm.y) * Math.min(1, dtp * 10);
+      const ox = sm.x - 1, X = (u) => (u - ox) * ppu, Y = (v) => H - 16 - v * (H - 32);
       x.clearRect(0, 0, W, H);
-      ps.forEach((p, i) => {
-        const top = 10 + i * lh, ih = lh - 18, Y = (v) => top + ih - v * ih, L0 = X0 - 10, LW = W - X0 - 10;
-        const pos = S.pos[p.id] || { x: 0, y: 0 }, r = S.res[p.id], px = r && r.time != null ? S.L : pos.x;
-        x.save(); D.rr(x, L0, top, LW, ih, 16); x.clip(); D.bg(x, L0, top, LW, ih, px, sx * 0.4); x.restore();
-        x.strokeStyle = p.color; x.lineWidth = 3; D.rr(x, L0, top, LW, ih, 16); x.stroke();
-        x.font = '34px "Lilita One"'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillStyle = p.color; x.fillText(p.name, X0 - 24, top + ih / 2);
-        S.walls.forEach((w) => D.wall(x, X0 + w.x * sx, Math.max(14, 0.13 * sx), top + 2, Y(Math.min(1, w.c + S.hole / 2)), Y(Math.max(0, w.c - S.hole / 2)), top + ih - 2, px > w.x + 0.2));
-        D.finish(x, X0 + S.L * sx - 14, top + 2, ih - 4, Math.max(8, Math.min(14, ih / 10)));
-        const bx = X0 + px * sx, by = Y(Math.max(0.07, Math.min(0.93, pos.y)));
-        const tr = ascTrails[p.id] = (ascTrails[p.id] || []).concat([[px, pos.y]]).slice(-10);
-        D.ball(x, bx, by, Math.min(26, ih * 0.1 + 8), p.color, pos.b, tr.slice(0, -1).map((q) => [X0 + q[0] * sx, Y(Math.max(0.07, Math.min(0.93, q[1])))]));
-        if (r && r.time != null) { x.font = '30px "Lilita One"'; x.textAlign = 'right'; x.fillStyle = '#7dff9a'; x.fillText(r.time.toFixed(1) + ' s', W - 40, top + 26); }
-      });
-      if (ph === 'ascPlay' && !G.paused && Date.now() < S.t0) { x.font = '200px "Lilita One"'; x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.fillText(Math.ceil((S.t0 - Date.now()) / 1000), W / 2, H / 2); }
+      x.save(); D.rr(x, 0, 0, W, H, 22); x.clip(); D.bg(x, 0, 0, W, H, sm.x, ppu);
+      S.walls.forEach((w) => { const wx = X(w.x); if (wx < -S.wt * ppu - 40 || wx > W + S.wt * ppu + 40) return; D.wall(x, wx, 2 * S.wt * ppu, 0, Y(Math.min(1, w.c + S.hole / 2)), Y(Math.max(0, w.c - S.hole / 2)), H, sm.x > w.x + S.wt); });
+      const fx = X(S.L); if (fx < W + 30) D.finish(x, fx, 0, H, 20);
+      sm.trail = sm.trail.concat([[sm.x, sm.y]]).slice(-12);
+      D.ball(x, X(sm.x), Y(Math.max(0.05, Math.min(0.95, sm.y))), 0.13 * ppu, p.color, pos.b, sm.trail.slice(0, -1).map((q) => [X(q[0]), Y(Math.max(0.05, Math.min(0.95, q[1])))]));
+      x.restore();
+      x.strokeStyle = p.color; x.lineWidth = 4; D.rr(x, 2, 2, W - 4, H - 4, 22); x.stroke();
+      if (ph === 'ascPlay' && Date.now() >= S.t0) { const el = Math.min(ASC_MAX, (r && r.time != null ? r.time * 1000 : Date.now() - S.t0)); x.font = '54px "Lilita One"'; x.textAlign = 'right'; x.textBaseline = 'top'; x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 12; x.fillText((el / 1000).toFixed(1).replace('.', ',') + ' s', W - 30, 22); x.shadowBlur = 0; }
+      if (ph === 'ascPlay' && !G.paused && Date.now() < S.t0) { x.font = '200px "Lilita One"'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd23f'; x.fillText(Math.ceil((S.t0 - Date.now()) / 1000), W / 2, H / 2); }
     }
   }
   function drawKara() {

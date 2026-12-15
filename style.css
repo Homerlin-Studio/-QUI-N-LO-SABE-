@@ -406,11 +406,11 @@ html.phone .live{font-family:var(--disp);font-size:72px;color:#7dff9a;line-heigh
 .ph-buzzReveal .opt.wrong{opacity:.28}
 .ph-buzzReveal .opt.right{background:linear-gradient(180deg,var(--gold),var(--gold2));color:#2a1600;box-shadow:0 0 0 4px #fff inset,0 0 50px rgba(255,210,63,.8)}
 .ph-buzzReveal .opt.right b{background:#2a1600;color:var(--gold)}
-.panels.buzzp{bottom:300px}
+.panels.buzzp{top:248px;bottom:300px}
 .buzz-timer{position:absolute;left:96px;right:96px;bottom:268px}
 .buzz-timer .bar.big{width:auto;height:14px;margin:0}
-.buzz-banner{position:absolute;left:0;right:0;top:430px;margin:0 auto;width:fit-content;z-index:5;padding:26px 60px;border-radius:999px;white-space:nowrap;
-  font-family:var(--disp);font-size:72px;background:rgba(7,11,30,.92);box-shadow:0 0 0 6px var(--pc,#fff),0 0 80px var(--pc,rgba(255,255,255,.4));animation:zoom .5s cubic-bezier(.2,1.5,.4,1) both}
+.buzz-banner{position:absolute;left:0;right:0;top:118px;margin:0 auto;width:fit-content;z-index:5;padding:10px 56px;border-radius:999px;white-space:nowrap;
+  font-family:var(--disp);font-size:58px;background:rgba(7,11,30,.92);box-shadow:0 0 0 6px var(--pc,#fff),0 0 80px var(--pc,rgba(255,255,255,.4));animation:zoom .5s cubic-bezier(.2,1.5,.4,1) both}
 .buzz-banner b{font-weight:400;color:var(--pc,#fff)}
 .buzz-banner.ok{box-shadow:0 0 0 6px #7dff9a,0 0 80px rgba(125,255,154,.6)}
 .buzz-banner.bad{box-shadow:0 0 0 6px var(--coral),0 0 80px rgba(255,77,94,.7)}
@@ -488,7 +488,7 @@ html.phone .out{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 .nbar .track i{display:block;height:100%;width:0;border-radius:inherit;background:color-mix(in srgb,var(--pc) 45%,transparent);transition:width .25s linear}
 .nbar .track i.on{background:var(--pc);box-shadow:0 0 30px var(--pc)}
 .nbar .secs{color:#fff;text-align:right;font-family:var(--disp)}
-#ascCv{position:absolute;left:80px;top:250px;width:1760px}
+#ascCv{position:absolute;left:80px;top:230px;width:1760px;height:560px}
 html.phone .hum-card .huge{font-size:40px;color:var(--gold)}
 html.phone .nst{font-family:var(--disp);font-size:40px;color:var(--muted)}
 html.phone .nst.on{color:#7dff9a}
