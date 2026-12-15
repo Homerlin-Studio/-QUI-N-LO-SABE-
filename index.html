@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <script>
   // ¿Tele o móvil? ?s=CODIGO es siempre móvil; ?tv=1 fuerza la tele.
   (function () {
@@ -38,11 +38,11 @@
 </div>
 <div id="app" class="phone-only"></div>
 <script src="vendor/peerjs.min.js"></script>
-<script src="common.js?v=4"></script>
-<script src="net.js?v=4"></script>
+<script src="common.js?v=5"></script>
+<script src="net.js?v=5"></script>
 <script>
   (function () {
-    var V = '?v=4'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
+    var V = '?v=5'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
     var list = window.QLS_MODE === 'tv' ? ['vendor/qrcode.js', 'questions.js' + V, 'songs.js' + V, 'audio.js' + V, 'tv.js' + V] : ['songs.js' + V, 'pitch.js' + V, 'phone.js' + V];
     (function next() {
       var src = list.shift(); if (!src) return;

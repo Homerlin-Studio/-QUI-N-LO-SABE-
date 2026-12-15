@@ -411,3 +411,8 @@ html.phone .red-btn{width:min(74vw,42vh);aspect-ratio:1;border:0;border-radius:5
   box-shadow:0 14px 0 #6e0010,0 24px 50px rgba(255,45,67,.55),0 0 0 10px rgba(255,255,255,.08);transition:transform .08s,box-shadow .08s}
 html.phone .red-btn:active,html.phone .red-btn.pressed{transform:translateY(10px);box-shadow:0 4px 0 #6e0010,0 10px 30px rgba(255,45,67,.5),0 0 0 10px rgba(255,255,255,.08)}
 html.phone .red-btn.locked{background:radial-gradient(circle at 35% 30%,#8a8fa8,#555a73 50%,#33364a 100%);box-shadow:0 14px 0 #1d1f2b,0 0 0 10px rgba(255,255,255,.05);color:rgba(255,255,255,.7)}
+/* Muestra de Spotify antes de cantar */
+#spotify-box{position:absolute;left:50%;top:552px;transform:translateX(-50%);width:640px;height:152px;z-index:4;display:none;border-radius:14px;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.5)}
+#spotify-box.on{display:block}
+#spotify-box iframe{border:0;width:640px;height:152px}
+.spot-slot{height:168px}

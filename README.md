@@ -15,3 +15,7 @@ Concurso para jugar en casa: la tele hace de plató y cada móvil es un pulsador
 - Conexión tele–móviles: WebRTC con PeerJS (servidor de señalización público).
 - Pruebas en un solo ordenador: añade `&local=1` (pestañas del mismo navegador).
 - Es una web estática: se puede servir desde GitHub Pages o cualquier hosting.
+
+## Créditos de sonido
+- Muestras de instrumentos (carpeta `sounds/`): FluidR3 GM SoundFont, © 2000-2002, 2008, 2013 Frank Wen, licencia MIT, convertidas a MP3 por el paquete npm `soundfont-for-samplers` (MIT).
+- Muestras de las canciones originales: reproductor oficial incrustado de Spotify (identificadores en `songs.js`, objeto `SPOTIFY`).

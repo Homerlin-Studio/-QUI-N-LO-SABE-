@@ -178,7 +178,7 @@
   }
   function unlockAudio() {
     if (A.unlocked) return;
-    A.init();
+    A.init(); A.preload();
     setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
@@ -438,7 +438,9 @@
     K.done.push(next.id);
     Object.assign(K, { singer: next.id, song: pickSong(K.used), ready: false, nomic: false, score: null, pct: null, trail: [], t0: 0 });
     K.used.push(K.song);
-    setPhase('karaPrep', 25000, karaStart);
+    const sg = QLS_SONGS.get(K.song);
+    K.sampleUntil = sg.sp ? Date.now() + 22000 : 0; // muestra de Spotify antes de cantar
+    setPhase('karaPrep', sg.sp ? 40000 : 25000, karaStart);
   }
   function karaStart() {
     const K = G.kara, s = QLS_SONGS.get(K.song), p = byId(K.singer);
@@ -460,7 +462,8 @@
     const K = G.kara;
     if (m.t === 'karaReady' && G.phase === 'karaPrep' && !G.paused) {
       G.onEnd = null;
-      if (m.ok) { K.ready = true; karaStart(); }
+      if (m.ok && Date.now() < K.sampleUntil) { K.ready = true; G.onEnd = karaStart; G.phaseEnd = K.sampleUntil; G.phaseDur = K.sampleUntil - Date.now(); render(); sync(); }
+      else if (m.ok) { K.ready = true; karaStart(); }
       else { K.nomic = true; karaFinish(); }
     } else if (m.t === 'pitch' && G.phase === 'karaSing' && m.take === K.take) {
       K.trail.push({ s: Number(m.s) || 0, m: typeof m.m === 'number' && m.m > 0 ? m.m : null });
@@ -530,9 +533,11 @@
   function ensayoPlay(id) {
     const s = QLS_SONGS.get(id); if (!s) return;
     ensayoFocus = focusIndex;
-    G.kara = { singer: null, song: id, take: 1, trail: [], t0: Date.now() + 600, guide: true };
-    A.karaoke(s, performance.now() + 600, { guide: true });
-    setPhase('karaSing', 600 + (s.countIn * s.spb + s.dur) * 1000 + 2000, ensayoBack);
+    A.preload().then(() => {
+      G.kara = { singer: null, song: id, take: 1, trail: [], t0: Date.now() + 600, guide: true };
+      A.karaoke(s, performance.now() + 600, { guide: true });
+      setPhase('karaSing', 600 + (s.countIn * s.spb + s.dur) * 1000 + 2000, ensayoBack);
+    });
   }
   function ensayoBack() { A.karaokeStop(); G.onEnd = null; setPhase('ensayo'); focusIndex = ensayoFocus; applyFocus(); }
 
@@ -805,7 +810,8 @@
       const K = G.kara, p = byId(K.singer), sg = QLS_SONGS.get(K.song);
       h = topbar() + '<div class="center-stage"><div class="cat-label">Le toca cantar a</div><div class="cat-big" style="color:' + p.color + '">' + esc(p.name) + '</div>' +
         '<div class="song-card"><b>' + esc(sg.t) + '</b><small>' + esc(sg.a) + '</small></div>' +
-        '<p>Coge el móvil, pulsa <b>Activar micrófono</b> y acércatelo a la boca.</p>' + timerBar() + '</div>' + atriles('karaPrep');
+        (sg.sp ? '<div class="spot-slot"></div>' : '') +
+        '<p>' + (K.ready ? '¡Micrófono listo! Empieza al terminar la muestra.' : 'Coge el móvil, pulsa <b>Activar micrófono</b> y acércatelo a la boca.') + '</p>' + timerBar() + '</div>' + atriles('karaPrep');
     } else if (ph === 'karaSing') {
       const K = G.kara, p = byId(K.singer), sg = QLS_SONGS.get(K.song);
       h = topbar() + '<div class="kara"><div class="kara-head">' + (p ? nameTag(p) + ' canta ' : (K.guide ? 'Ensayo · ' : '')) + '<b>' + esc(sg.t) + '</b></div>' +
@@ -850,6 +856,35 @@
     stage.innerHTML = h;
     applyFocus();
     paintTimers();
+    spotify();
+  }
+
+  // ---------- Muestra de Spotify (reproductor oficial incrustado) ----------
+  // Vive fuera de la pantalla que se redibuja, para que no se reinicie con cada cambio.
+  let spApi = null, spCtl = null, spFor = null, spLoading = false;
+  const spBox = document.createElement('div'); spBox.id = 'spotify-box'; frame.appendChild(spBox);
+  const spInner = document.createElement('div'); spBox.appendChild(spInner);
+  function spotify() {
+    const sg = G.phase === 'karaPrep' && G.kara && QLS_SONGS.get(G.kara.song);
+    const want = sg && sg.sp ? sg.sp + '#' + G.kara.done.length : null;
+    spBox.classList.toggle('on', !!want);
+    if (!want) { if (spCtl && spFor) { try { spCtl.pause(); } catch (e) {} } spFor = null; return; }
+    if (want === spFor) return;
+    if (!spApi) {
+      if (!spLoading) {
+        spLoading = true;
+        window.onSpotifyIframeApiReady = (api) => { spApi = api; spotify(); };
+        const s = document.createElement('script'); s.src = 'https://open.spotify.com/embed/iframe-api/v1'; s.async = true; document.head.appendChild(s);
+      }
+      return;
+    }
+    spFor = want;
+    const uri = 'spotify:track:' + sg.sp;
+    if (spCtl) { spCtl.loadUri(uri); setTimeout(() => { try { spCtl.play(); } catch (e) {} }, 400); return; }
+    spApi.createController(spInner, { uri, width: 640, height: 152 }, (ctl) => {
+      spCtl = ctl;
+      ctl.addListener('ready', () => { if (spFor) try { ctl.play(); } catch (e) {} });
+    });
   }
 
   function confetti() {

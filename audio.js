@@ -206,52 +206,139 @@
   }
 
 
-  // ---------- Karaoke: acompañamiento sin la melodía ----------
-  // Programa toda la canción de golpe en un bus propio; parar = desconectar ese bus.
+  // ---------- Karaoke: bases con instrumentos reales ----------
+  // Muestras de FluidR3 GM (Frank Wen, licencia MIT) en sounds/. Cada instrumento tiene
+  // una muestra cada tres semitonos; el resto de notas se obtiene ajustando la velocidad.
+  const INST = {
+    piano: [2, 6], guitar: [2, 5], bass: [1, 3], strings: [3, 5], flute: [4, 6], accordion: [3, 5]
+  };
+  const NAMES = { 0: 'C', 3: 'Eb', 6: 'Gb', 9: 'A' };
+  const DRUMS = ['kick', 'snare', 'stick', 'hat', 'ohat', 'crash', 'tamb', 'shaker', 'cast', 'clap'];
+  const bufs = {}; let loading = null;
+  function preload() {
+    if (!init()) return Promise.resolve();
+    if (loading) return loading;
+    const jobs = [];
+    const get = (url, put) => jobs.push(fetch(url).then((r) => r.arrayBuffer()).then((ab) => new Promise((ok, ko) => ctx.decodeAudioData(ab, ok, ko))).then(put).catch(() => {}));
+    for (const k in INST) {
+      bufs[k] = {};
+      for (let o = INST[k][0]; o <= INST[k][1]; o++) for (const pc in NAMES) {
+        const m = 12 * (o + 1) + Number(pc);
+        get('sounds/' + k + '/' + NAMES[pc] + o + '.mp3', (b) => { bufs[k][m] = b; });
+      }
+    }
+    bufs.drums = {};
+    DRUMS.forEach((d) => get('sounds/drums/' + d + '.mp3', (b) => { bufs.drums[d] = b; }));
+    loading = Promise.all(jobs);
+    return loading;
+  }
+  function samp(bus, inst, m, t, dur, vol, rel) {
+    const set = bufs[inst];
+    let best = null;
+    if (set) for (const k in set) if (best == null || Math.abs(k - m) < Math.abs(best - m)) best = Number(k);
+    if (best == null) return voice(bus, { type: 'triangle', midi: m, t, dur, vol: vol * 0.6, cutoff: 3000 });
+    rel = rel == null ? 0.25 : rel;
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = set[best]; src.playbackRate.value = Math.pow(2, (m - best) / 12);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(vol, t + Math.max(0.02, dur));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.02, dur) + rel);
+    src.connect(g).connect(bus); src.start(t); src.stop(t + dur + rel + 0.05);
+  }
+  function drum(bus, name, t, vol, len) {
+    const b = bufs.drums && bufs.drums[name];
+    if (!b) { if (name === 'kick') kick(t, vol); else noise(bus, t, 0.06, vol * 0.3, name === 'snare' ? 1500 : 7000, name === 'snare' ? 'bandpass' : 'highpass'); return; }
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = b; g.gain.value = vol;
+    if (len) { g.gain.setValueAtTime(vol, t + len); g.gain.exponentialRampToValueAtTime(0.0001, t + len + 0.3); }
+    src.connect(g).connect(bus); src.start(t); if (len) src.stop(t + len + 0.35);
+  }
+
+  // Estilo de arreglo por canción (si no se indica, según el compás).
+  function styleOf(song) { return song.st || (song.bar === 3 ? 'vals' : song.bar === 2 ? 'marcha' : 'pop'); }
+  // Acordes: posición cerrada entre Sol3 y Fa#4; bajo entre Mi1 y Re#2.
+  const voicing = (ch) => ch.iv.map((x) => 55 + ((ch.root + x - 7 + 24) % 12)).sort((a, b) => a - b);
+  const bassOf = (pc) => 28 + ((pc - 4 + 12) % 12);
+
   let karaBus = null;
-  function karaokeStop() { if (karaBus) { try { karaBus.disconnect(); } catch (e) {} karaBus = null; } }
+  function karaokeStop() {
+    if (karaBus) { const b = karaBus; try { b.gain.setTargetAtTime(0, ctx.currentTime, 0.08); } catch (e) {} setTimeout(() => { try { b.disconnect(); } catch (e) {} }, 400); karaBus = null; }
+  }
   function karaoke(song, startPerf, opts) {
     if (!init()) return;
     karaokeStop();
     opts = opts || {};
-    karaBus = ctx.createGain(); karaBus.gain.value = 0.9; karaBus.connect(master);
-    const b = karaBus, spb = song.spb;
-    const t0 = ctx.currentTime + Math.max(0, (startPerf - performance.now()) / 1000); // inicio de la cuenta
-    const ci = song.countIn, ts = t0 + ci * spb;                                      // inicio de la canción
-    const click = (t, hi) => voice(b, { type: 'square', midi: hi ? 96 : 84, t, dur: 0.05, vol: 0.09, cutoff: 6000, attack: 0.002, release: 0.03 });
-    const first = song.notes[0];
-    for (let k = 0; k < ci; k++) click(t0 + k * spb, k % song.bar === 0);
-    // Nota de entrada: suena la primera nota para que el cantante sepa dónde empezar.
-    if (first) voice(b, { type: 'triangle', midi: first.m, t: t0 + (ci - 2) * spb, dur: spb * 1.6, vol: 0.12, cutoff: 5000, send: 0.4 });
-    const kickB = (t, v) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.13);
-      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-      o.connect(g).connect(b); o.start(t); o.stop(t + 0.32);
-    };
-    const hatB = (t, v) => noise(b, t, 0.04, v, 8000);
+    const bus = ctx.createGain(); bus.gain.value = 1.1; bus.connect(master);
+    karaBus = bus;
+    const rev = ctx.createGain(); rev.gain.value = 0.25; rev.connect(delay);
+    const spb = song.spb, st = styleOf(song), B = song.bar;
+    const t0 = ctx.currentTime + Math.max(0.05, (startPerf - performance.now()) / 1000);
+    const ci = song.countIn, ts = t0 + ci * spb;
+    // Cuenta con baquetas y nota de entrada.
+    for (let k = 0; k < ci; k++) drum(bus, 'stick', t0 + k * spb, k % B === 0 ? 0.9 : 0.6, 0.15);
+    if (song.notes[0]) samp(bus, 'piano', song.notes[0].m, t0 + (ci - 2) * spb, spb * 1.5, 0.35, 0.5);
+
+    const P = (inst, m, t, d, v, r) => samp(bus, inst, m, t, d, v, r);
+    const chordAt = (inst, notes, t, d, v, spread) => notes.forEach((m, i) => P(inst, m, t + (spread || 0) * i, d, v));
     song.chords.forEach((ch, bar) => {
-      const tb = ts + bar * song.bar * spb, root = 36 + ch.root, tones = ch.iv.map((x) => 52 + ((ch.root + x - 4 + 12) % 12)); // entre Mi3 y Re#4
-      // Colchón suave de todo el compás.
-      tones.slice(0, 3).forEach((m) => voice(b, { type: 'sawtooth', midi: m + 12, t: tb, dur: song.bar * spb, vol: 0.018, cutoff: 1300, attack: 0.15, release: 0.3, detune: 6 }));
-      for (let k = 0; k < song.bar; k++) {
-        const t = tb + k * spb;
-        if (k === 0) { kickB(t, 0.55); voice(b, { type: 'sawtooth', midi: root, t, dur: spb * 0.9, vol: 0.16, cutoff: 600, q: 5 }); }
-        else if (song.bar === 4 && k === 2) { kickB(t, 0.35); voice(b, { type: 'sawtooth', midi: root + 7, t, dur: spb * 0.9, vol: 0.13, cutoff: 600, q: 5 }); }
-        else tones.forEach((m) => voice(b, { type: 'square', midi: m, t, dur: spb * 0.45, vol: 0.022, cutoff: 2200, send: 0.25 }));
-        hatB(t + spb / 2, 0.05); hatB(t, 0.03);
-        if (song.bar === 2) tones.forEach((m) => voice(b, { type: 'square', midi: m, t: t + spb / 2, dur: spb * 0.35, vol: 0.018, cutoff: 2200 }));
+      const tb = ts + bar * B * spb, at = (beat) => tb + beat * spb;
+      const vc = voicing(ch), bs = bassOf(ch.root), fifth = bs + 7 > 40 ? bs - 5 : bs + 7;
+      if (st === 'pop') {
+        for (let k = 0; k < 4; k++) { drum(bus, k % 2 ? 'snare' : 'kick', at(k), k % 2 ? 0.45 : 0.8); drum(bus, 'hat', at(k), 0.22, 0.1); drum(bus, 'hat', at(k + 0.5), 0.14, 0.1); }
+        if (song.id === 'jingle') for (let k = 0; k < 8; k++) drum(bus, 'shaker', at(k / 2), 0.35);
+        P('bass', bs, at(0), spb * 1.4, 0.75); P('bass', bs, at(1.5), spb * 0.45, 0.55); P('bass', fifth, at(2), spb * 1.4, 0.7); P('bass', bs + 12, at(3.5), spb * 0.45, 0.5);
+        chordAt('piano', vc, at(0), spb * 1.4, 0.22); chordAt('piano', vc, at(1.5), spb * 0.4, 0.14); chordAt('piano', vc, at(2), spb * 1.4, 0.2); chordAt('piano', vc, at(3.5), spb * 0.4, 0.14);
+        chordAt('strings', vc.map((m) => m + 12), at(0), spb * 4, 0.06, 0);
+      } else if (st === 'balada') {
+        const arp = [vc[0] - 12, vc[1], vc[2], vc[0] + 12, vc[2], vc[1]];
+        const n = B === 3 ? 6 : 8;
+        for (let k = 0; k < n; k++) P('piano', arp[k % arp.length], at(k / 2), spb * 1.2, 0.2, 0.6);
+        P('bass', bs, at(0), spb * B * 0.95, 0.6, 0.4);
+        chordAt('strings', vc, at(0), spb * B, 0.1);
+        if (B === 4) { drum(bus, 'stick', at(1), 0.25, 0.15); drum(bus, 'stick', at(3), 0.25, 0.15); }
+      } else if (st === 'vals') {
+        P('bass', bs, at(0), spb * 0.9, 0.75);
+        chordAt('piano', vc, at(1), spb * 0.6, 0.18); chordAt('piano', vc, at(2), spb * 0.6, 0.16);
+        chordAt('strings', vc.map((m) => m + 12), at(0), spb * 3, 0.07);
+        drum(bus, 'shaker', at(1), 0.2); drum(bus, 'shaker', at(2), 0.2);
+      } else if (st === 'marcha') {
+        for (let k = 0; k < B; k++) {
+          P('bass', k % 2 ? fifth : bs, at(k), spb * 0.8, 0.75);
+          chordAt('piano', vc, at(k + 0.5), spb * 0.35, 0.18);
+          drum(bus, k % 2 ? 'snare' : 'kick', at(k), k % 2 ? 0.3 : 0.6);
+          drum(bus, 'hat', at(k + 0.5), 0.18, 0.1);
+        }
+        chordAt('accordion', vc, at(0), spb * B * 0.95, 0.06);
+      } else if (st === 'habanera') {
+        // Ritmo de habanera: corchea con puntillo, semicorchea y dos corcheas.
+        for (let k = 0; k < B; k += 2) {
+          [[0, bs, 0.7], [0.75, bs, 0.5], [1, fifth, 0.65], [1.5, bs + 12, 0.5]].forEach(([o, m, v]) => { P('bass', m, at(k + o), spb * 0.45, v); drum(bus, 'cast', at(k + o), 0.5); });
+          chordAt('guitar', vc, at(k + 1), spb * 0.5, 0.2, 0.012); chordAt('guitar', vc, at(k + 1.5), spb * 0.5, 0.16, 0.012);
+        }
+        chordAt('strings', vc, at(0), spb * B, 0.08);
+      } else if (st === 'villancico') {
+        for (let k = 0; k < B; k++) {
+          P('bass', k === 0 ? bs : fifth, at(k), spb * 0.8, k === 0 ? 0.75 : 0.45);
+          chordAt('guitar', vc, at(k), spb * 0.45, 0.22, 0.015);
+          chordAt('guitar', vc.slice().reverse(), at(k + 0.5), spb * 0.4, 0.15, 0.01);
+          drum(bus, 'tamb', at(k + 0.5), 0.35);
+          if (k === 0) drum(bus, 'kick', at(k), 0.4);
+        }
+      } else if (st === 'napolitana') {
+        const arp = [vc[0], vc[1], vc[2], vc[1]];
+        for (let k = 0; k < B * 2; k++) P('guitar', arp[k % 4] + (k % 4 === 2 ? 12 : 0), at(k / 2), spb * 0.6, 0.2);
+        P('bass', bs, at(0), spb * B * 0.6, 0.65); if (B === 4) P('bass', fifth, at(2), spb * 1.5, 0.55);
+        chordAt('accordion', vc, at(0), spb * B * 0.95, 0.07);
+        chordAt('strings', vc.map((m) => m + 12), at(0), spb * B, 0.05);
       }
+      if (bar === 0) drum(bus, 'crash', at(0), 0.25, 2);
     });
-    // Final: acorde de tónica.
-    const tEnd = ts + song.beats * spb, last = song.chords[0];
-    voice(b, { type: 'sawtooth', midi: 36 + last.root, t: tEnd, dur: 1.6, vol: 0.14, cutoff: 600 });
-    last.iv.slice(0, 3).forEach((x) => voice(b, { type: 'sawtooth', midi: 60 + ((last.root + x) % 12), t: tEnd, dur: 1.6, vol: 0.03, cutoff: 1800, send: 0.4 }));
-    // Melodía guía (solo en el modo ensayo).
-    if (opts.guide) song.notes.forEach((n) => {
-      voice(b, { type: 'triangle', midi: n.m + 12, t: ts + n.t, dur: Math.max(0.08, n.d * 0.92), vol: 0.13, cutoff: 6000, send: 0.3 });
-      voice(b, { type: 'square', midi: n.m, t: ts + n.t, dur: Math.max(0.08, n.d * 0.92), vol: 0.03, cutoff: 2500 });
-    });
+    // Final: acorde de tónica con platillo.
+    const tEnd = ts + song.beats * spb, fin = song.chords[0], fv = voicing(fin);
+    chordAt('piano', fv.concat(fv[0] + 12), tEnd, 1.8, 0.28); P('bass', bassOf(fin.root), tEnd, 1.8, 0.8, 0.6);
+    chordAt('strings', fv.map((m) => m + 12), tEnd, 1.8, 0.1); drum(bus, 'crash', tEnd, 0.4, 2.5); drum(bus, 'kick', tEnd, 0.8);
+    // Melodía guía (modo ensayo): flauta.
+    if (opts.guide) song.notes.forEach((n) => P('flute', n.m + (n.m < 60 ? 12 : 0), ts + n.t, Math.max(0.08, n.d * 0.9), 0.5, 0.15));
   }
 
   function setMusicOn(v) {
@@ -261,7 +348,7 @@
   }
 
   window.QLSAudio = {
-    init, music, sfx, setMusicOn, karaoke, karaokeStop,
+    init, music, sfx, setMusicOn, karaoke, karaokeStop, preload,
     get musicOn() { return musicOn; },
     get unlocked() { return !!ctx && ctx.state === 'running'; }
   };
