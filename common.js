@@ -16,6 +16,7 @@ window.QLS = {
     2: { name: '¿Quién lo sabe?', rule: 'Antes de cada pregunta, vota en secreto qué rival acertará. Tu pronóstico vale 75 puntos.' },
     3: { name: 'El duelo', rule: 'El último del marcador reta a un rival y elige categoría. Tres preguntas cara a cara. El resto apuesta por uno de los dos.' },
     4: { name: 'El panel', rule: 'Doce casillas de 100, 200 y 300 puntos. Por turnos, cada uno elige una y todos responden. Dos esconden sorpresas.' },
+    6: { name: 'El karaoke', rule: 'Cada concursante canta un trozo de una canción con el móvil cerca de la boca. El móvil escucha la afinación y da hasta 300 puntos.' },
     5: { name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.' }
   },
   esc(s) {

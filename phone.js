@@ -18,6 +18,65 @@
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
   function send(m) { net && net.send(m); }
+
+  // ---------- Micrófono del karaoke ----------
+  // El tono se calcula aquí mismo; a la tele solo viajan la nota detectada y la puntuación.
+  const P = window.QLSPitch;
+  let mic = null, micErr = false, sing = null, readySent = null;
+  function micOn() {
+    if (mic) return Promise.resolve(true);
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micErr = true; return Promise.resolve(false); }
+    const ctx = new AC(); // se crea dentro del toque para que iOS lo permita
+    try { ctx.resume(); } catch (e) {}
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then((stream) => {
+      const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
+      an.fftSize = 2048; mute.gain.value = 0;
+      src.connect(an); an.connect(mute).connect(ctx.destination);
+      mic = { stream, ctx, an, buf: new Float32Array(2048) };
+      micErr = false;
+      return true;
+    }).catch(() => { micErr = true; try { ctx.close(); } catch (e) {} return false; });
+  }
+  function micOff() {
+    if (!mic) return;
+    try { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); } catch (e) {}
+    mic = null; sing = null;
+  }
+  function micTick() {
+    if (!mic) return;
+    mic.an.getFloatTimeDomainData(mic.buf);
+    const lv = P.rms(mic.buf);
+    const meter = document.getElementById('lvl');
+    if (meter) meter.style.width = Math.min(100, Math.round(lv * 900)) + '%';
+    if (!sing) return;
+    const song = sing.song, s = (Date.now() - sing.t0) / 1000 - song.countIn * song.spb;
+    const f = s >= -0.3 && lv > 0.006 ? P.yin(mic.buf, mic.ctx.sampleRate) : null;
+    const m = sing.scorer.push(s, f, lv);
+    if (s >= 0 && s <= song.dur + 0.3 && ++sing.n % 2 === 0) send({ t: 'pitch', take: sing.take, s: Math.round(s * 100) / 100, m: m != null ? Math.round(m * 100) / 100 : -1 });
+    const live = document.getElementById('live');
+    if (live && sing.scorer.live.length) live.textContent = Math.round(100 * sing.scorer.live.reduce((a, b) => a + b, 0) / sing.scorer.live.length) + ' %';
+    const cd = document.getElementById('cd');
+    if (cd) cd.textContent = s < 0 ? Math.ceil(-s / song.spb) : s > song.dur ? '¡Hecho!' : '¡Canta!';
+    if (s > song.dur + 0.4 && !sing.sent) {
+      sing.sent = true;
+      send({ t: 'karaScore', take: sing.take, score: sing.scorer.score(), pct: Math.round(sing.scorer.pct() * 1000) / 1000 });
+    }
+  }
+  setInterval(micTick, 50);
+  function karaState(prev) {
+    const K = S.kara;
+    if (S.round !== 6 || !K) { micOff(); readySent = null; return; }
+    if (S.phase === 'karaPrep') deadlineFor(K.remain, 25000);
+    if (!K.isSinger) { if (sing) sing = null; return; }
+    if (S.phase === 'karaPrep' && mic && readySent !== K.singer.id + K.song) { readySent = K.singer.id + K.song; send({ t: 'karaReady', ok: true }); }
+    if (S.phase === 'karaSing' && K.startIn != null && (!sing || sing.take !== K.take)) {
+      const song = QLS_SONGS.get(K.song);
+      sing = { take: K.take, t0: Date.now() + K.startIn, song, scorer: new P.Scorer(song), sent: false, n: 0 };
+    }
+    if (S.phase !== 'karaSing' && sing && sing.sent) sing = null;
+  }
+  function deadlineFor(remain, tot) { deadline = Date.now() + remain; total = tot; }
   function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
 
   // ---------- Entrada ----------
@@ -76,6 +135,7 @@
         if (S.phase === 'reveal' && (!prev || prev.phase !== 'reveal') && S.result && S.result.part) buzz(S.result.correct ? [60, 40, 60] : 250);
         if (S.phase === 'question' && (!prev || prev.phase !== 'question') && S.q) buzz(40);
         if (S.me) profile.level = S.me.level;
+        karaState(prev);
         render();
       }
     });
@@ -118,7 +178,7 @@
         (S.isHost ? '<button class="big go" data-cmd="start">Empezar partida (' + S.players.filter((p) => p.online).length + ')</button><p class="muted">Eres el anfitrión: tú decides cuándo empieza.</p>'
           : '<p class="muted">Esperando a que el anfitrión empiece…</p>') + '</section>';
     } else if (ph === 'intro') {
-      body = '<section class="block center"><div class="kicker">Ronda ' + S.round + ' de 5</div><h2 class="huge">' + esc(S.roundName) + '</h2><p>' + esc(S.rule) + '</p></section>';
+      body = '<section class="block center"><div class="kicker">Ronda ' + (S.roundNo || S.round) + ' de ' + (S.roundsTotal || 5) + '</div><h2 class="huge">' + esc(S.roundName) + '</h2><p>' + esc(S.rule) + '</p></section>';
     } else if (ph === 'vote') {
       const v = S.vote;
       body = '<section class="block"><div class="kicker">' + esc(S.cat) + '</div><h2 class="huge">¿Quién acertará?</h2>' + tbar + '<div class="choices">' +
@@ -180,6 +240,25 @@
       else body = wait(esc(B.chooser.name) + ' decide', 'Puede cambiar sus puntos con los de un rival.');
     } else if (ph === 'swapDone') {
       body = wait('Intercambio hecho', esc(S.swapInfo.a.name) + ' y ' + esc(S.swapInfo.b.name) + ' cambian sus puntos.');
+    } else if (ph === 'karaPrep' || ph === 'karaSing' || ph === 'karaResult') {
+      const K = S.kara;
+      const meter = '<div class="meter"><i id="lvl"></i></div>';
+      if (ph === 'karaResult') body = wait(K.isSinger ? (K.nomic ? 'Sin micrófono' : '+' + K.score + ' puntos') : esc(K.singer.name) + ': +' + K.score, K.nomic ? '' : 'Afinación ' + Math.round((K.pct || 0) * 100) + ' %');
+      else if (!K.isSinger) body = wait(ph === 'karaPrep' ? 'Canta ' + esc(K.singer.name) : 'Escucha a ' + esc(K.singer.name), '«' + esc(K.title) + '»');
+      else if (!mic) {
+        body = '<section class="block center"><div class="kicker">El karaoke</div><h2 class="huge">¡Te toca cantar!</h2><p class="song-name">«' + esc(K.title) + '»</p>' +
+          (ph === 'karaPrep' ? tbar : '') +
+          (micErr ? '<p class="warn-t">No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.</p>' : '') +
+          '<button class="big go" data-mic="1">Activar micrófono</button>' +
+          (micErr && ph === 'karaPrep' ? '<button class="link" data-nomic="1">Pasar turno</button>' : '') +
+          '<p class="muted">Tu voz no sale del móvil: solo se envían las notas que cantas y la puntuación.</p></section>';
+      } else if (ph === 'karaPrep') {
+        body = '<section class="block center"><div class="kicker">Micrófono listo</div><h2 class="huge">Acércalo a la boca</h2><p class="song-name">«' + esc(K.title) + '»</p>' + meter + '<p class="muted">Empieza enseguida. Mira la letra en la tele.</p></section>';
+      } else {
+        bare = true;
+        body = '<section class="block center sing"><div class="kicker">' + esc(K.title) + '</div><div class="cd" id="cd">…</div>' + meter +
+          '<div class="live-lab">Afinación en directo</div><div class="live" id="live">–</div><p class="muted">Canta mirando la letra de la tele. Da igual la octava: puntúa la nota.</p></section>';
+      }
     } else if (ph === 'ladder') {
       body = '<section class="block center"><div class="kicker">La final</div><h2 class="huge">Peldaño ' + me.step + ' de 10</h2>' +
         '<ol class="mini-rank">' + S.ranking.map((p) => '<li style="--pc:' + p.color + '"' + (p.id === me.id ? ' class="me-row"' : '') + '><span class="dot"></span>' + esc(p.name) + '<b>' + p.step + '/10</b></li>').join('') + '</ol></section>';
@@ -222,6 +301,8 @@
     else if (d.swap != null) { send({ t: 'swap', target: d.swap || null }); buzz(30); }
     else if (d.cmd) send({ t: 'cmd', c: d.cmd });
     else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
+    else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
+    else if (d.nomic) send({ t: 'karaReady', ok: false });
   });
 
   if (!code) screenCode();

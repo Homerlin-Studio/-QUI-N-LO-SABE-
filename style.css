@@ -333,3 +333,54 @@ html.phone .mcell{border:0;border-radius:14px;min-height:64px;font-family:var(--
 html.phone .mcell:disabled{background:rgba(255,255,255,.04)}
 html.phone .link{display:block;margin:16px auto 0;border:0;background:none;color:var(--turq);font-weight:800;text-decoration:underline;min-height:44px}
 html.phone .choice .right{margin-left:auto;font-family:var(--disp);font-weight:400;color:var(--gold)}
+
+/* =================== KARAOKE (tele) =================== */
+.song-card{margin-top:18px;padding:18px 44px;border-radius:24px;background:rgba(255,255,255,.07);box-shadow:0 0 0 3px rgba(255,210,63,.35) inset;display:flex;flex-direction:column;gap:4px}
+.song-card b{font-family:var(--disp);font-weight:400;font-size:58px;color:#fff}
+.song-card small{font-size:26px;color:var(--muted);font-weight:800}
+.ph-karaPrep .center-stage p{margin:20px 0 22px}
+.kara{position:absolute;left:96px;right:96px;top:150px;bottom:60px;display:flex;flex-direction:column;align-items:center}
+.kara-head{font-size:38px;font-weight:900;margin-bottom:16px;color:var(--muted)}
+.kara-head b{font-family:var(--disp);font-weight:400;color:var(--gold);font-size:46px;margin-left:6px}
+#roll{width:1728px;height:430px;border-radius:30px;background:linear-gradient(180deg,rgba(10,16,52,.92),rgba(22,14,58,.92));
+  box-shadow:0 0 0 3px rgba(255,255,255,.1) inset,0 30px 60px rgba(0,0,0,.45)}
+.lyrics{margin-top:34px;text-align:center;width:100%}
+.ly-now{font-family:var(--disp);font-size:78px;line-height:1.1;min-height:90px;--p:0%;
+  background:linear-gradient(90deg,var(--gold) 0,var(--gold) var(--p),#fff var(--p),#fff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 5px 0 rgba(200,29,71,.85))}
+.ly-now.in{animation:lyin .35s ease-out both}
+@keyframes lyin{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+.ly-next{font-size:42px;font-weight:800;color:var(--muted);margin-top:14px;min-height:50px}
+.kara-stars{display:flex;gap:18px;margin:16px 0 4px}
+.kara-stars i{font-style:normal;font-size:96px;color:rgba(255,255,255,.14);line-height:1}
+.kara-stars i.on{color:var(--gold);text-shadow:0 0 40px rgba(255,210,63,.6)}
+.fresh .kara-stars i.on{animation:zoom .5s cubic-bezier(.2,1.5,.4,1) both}
+.fresh .kara-stars i:nth-child(2){animation-delay:.15s}.fresh .kara-stars i:nth-child(3){animation-delay:.3s}
+.fresh .kara-stars i:nth-child(4){animation-delay:.45s}.fresh .kara-stars i:nth-child(5){animation-delay:.6s}
+.kara-score{font-family:var(--disp);font-size:130px;color:#7dff9a;line-height:1;text-shadow:0 7px 0 #0c7a3a,0 0 60px rgba(125,255,154,.35)}
+.ph-karaResult .center-stage p{margin:14px 0 0}
+
+/* Ensayo de canciones */
+.ensayo{position:absolute;left:96px;right:96px;top:140px;bottom:40px}
+.ensayo-note{font-size:26px;font-weight:800;color:var(--muted);margin:0 0 16px}
+.song-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 18px}
+.song-row{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 18px;border-radius:16px;background:rgba(255,255,255,.05);box-shadow:0 0 0 2px rgba(255,255,255,.07) inset}
+.song-row.on{box-shadow:0 0 0 2px rgba(125,255,154,.45) inset}
+.song-t{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.song-t b{font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-t small{font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-t em{color:var(--gold2);font-style:normal;font-weight:900}
+.song-row button{border:0;border-radius:999px;padding:8px 14px;font-size:18px;font-weight:900;background:rgba(255,255,255,.1);white-space:nowrap}
+.song-row button.tog{min-width:118px;background:rgba(255,77,94,.25)}
+.song-row.on button.tog{background:rgba(125,255,154,.25)}
+.song-row button:focus{outline:none;box-shadow:0 0 0 4px var(--turq),0 0 24px rgba(34,224,208,.6)}
+
+/* =================== KARAOKE (móvil) =================== */
+html.phone .song-name{font-size:22px;font-weight:900;margin:4px 0 16px}
+html.phone .warn-t{color:#ffb3bb;font-weight:800}
+html.phone .meter{height:18px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden;margin:18px 0}
+html.phone .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--turq),#7dff9a,var(--gold));transition:width .06s}
+html.phone .sing{padding-top:40px}
+html.phone .cd{font-family:var(--disp);font-size:84px;color:var(--gold);line-height:1;margin:16px 0}
+html.phone .live-lab{font-weight:800;color:var(--muted);margin-top:10px}
+html.phone .live{font-family:var(--disp);font-size:72px;color:#7dff9a;line-height:1.1}

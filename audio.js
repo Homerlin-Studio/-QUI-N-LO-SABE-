@@ -197,6 +197,55 @@
     }
   }
 
+
+  // ---------- Karaoke: acompañamiento sin la melodía ----------
+  // Programa toda la canción de golpe en un bus propio; parar = desconectar ese bus.
+  let karaBus = null;
+  function karaokeStop() { if (karaBus) { try { karaBus.disconnect(); } catch (e) {} karaBus = null; } }
+  function karaoke(song, startPerf, opts) {
+    if (!init()) return;
+    karaokeStop();
+    opts = opts || {};
+    karaBus = ctx.createGain(); karaBus.gain.value = 0.9; karaBus.connect(master);
+    const b = karaBus, spb = song.spb;
+    const t0 = ctx.currentTime + Math.max(0, (startPerf - performance.now()) / 1000); // inicio de la cuenta
+    const ci = song.countIn, ts = t0 + ci * spb;                                      // inicio de la canción
+    const click = (t, hi) => voice(b, { type: 'square', midi: hi ? 96 : 84, t, dur: 0.05, vol: 0.09, cutoff: 6000, attack: 0.002, release: 0.03 });
+    const first = song.notes[0];
+    for (let k = 0; k < ci; k++) click(t0 + k * spb, k % song.bar === 0);
+    // Nota de entrada: suena la primera nota para que el cantante sepa dónde empezar.
+    if (first) voice(b, { type: 'triangle', midi: first.m, t: t0 + (ci - 2) * spb, dur: spb * 1.6, vol: 0.12, cutoff: 5000, send: 0.4 });
+    const kickB = (t, v) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.13);
+      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(g).connect(b); o.start(t); o.stop(t + 0.32);
+    };
+    const hatB = (t, v) => noise(b, t, 0.04, v, 8000);
+    song.chords.forEach((ch, bar) => {
+      const tb = ts + bar * song.bar * spb, root = 36 + ch.root, tones = ch.iv.map((x) => 52 + ((ch.root + x - 4 + 12) % 12)); // entre Mi3 y Re#4
+      // Colchón suave de todo el compás.
+      tones.slice(0, 3).forEach((m) => voice(b, { type: 'sawtooth', midi: m + 12, t: tb, dur: song.bar * spb, vol: 0.018, cutoff: 1300, attack: 0.15, release: 0.3, detune: 6 }));
+      for (let k = 0; k < song.bar; k++) {
+        const t = tb + k * spb;
+        if (k === 0) { kickB(t, 0.55); voice(b, { type: 'sawtooth', midi: root, t, dur: spb * 0.9, vol: 0.16, cutoff: 600, q: 5 }); }
+        else if (song.bar === 4 && k === 2) { kickB(t, 0.35); voice(b, { type: 'sawtooth', midi: root + 7, t, dur: spb * 0.9, vol: 0.13, cutoff: 600, q: 5 }); }
+        else tones.forEach((m) => voice(b, { type: 'square', midi: m, t, dur: spb * 0.45, vol: 0.022, cutoff: 2200, send: 0.25 }));
+        hatB(t + spb / 2, 0.05); hatB(t, 0.03);
+        if (song.bar === 2) tones.forEach((m) => voice(b, { type: 'square', midi: m, t: t + spb / 2, dur: spb * 0.35, vol: 0.018, cutoff: 2200 }));
+      }
+    });
+    // Final: acorde de tónica.
+    const tEnd = ts + song.beats * spb, last = song.chords[0];
+    voice(b, { type: 'sawtooth', midi: 36 + last.root, t: tEnd, dur: 1.6, vol: 0.14, cutoff: 600 });
+    last.iv.slice(0, 3).forEach((x) => voice(b, { type: 'sawtooth', midi: 60 + ((last.root + x) % 12), t: tEnd, dur: 1.6, vol: 0.03, cutoff: 1800, send: 0.4 }));
+    // Melodía guía (solo en el modo ensayo).
+    if (opts.guide) song.notes.forEach((n) => {
+      voice(b, { type: 'triangle', midi: n.m + 12, t: ts + n.t, dur: Math.max(0.08, n.d * 0.92), vol: 0.13, cutoff: 6000, send: 0.3 });
+      voice(b, { type: 'square', midi: n.m, t: ts + n.t, dur: Math.max(0.08, n.d * 0.92), vol: 0.03, cutoff: 2500 });
+    });
+  }
+
   function setMusicOn(v) {
     musicOn = v;
     try { localStorage.setItem('qls-music', v ? 'on' : 'off'); } catch (e) {}
@@ -204,7 +253,7 @@
   }
 
   window.QLSAudio = {
-    init, music, sfx, setMusicOn,
+    init, music, sfx, setMusicOn, karaoke, karaokeStop,
     get musicOn() { return musicOn; },
     get unlocked() { return !!ctx && ctx.state === 'running'; }
   };

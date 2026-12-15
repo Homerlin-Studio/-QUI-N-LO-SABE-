@@ -17,8 +17,35 @@
   const G = {
     phase: 'lobby', players: [], round: 0, qIndex: 0, cur: null,
     paused: false, phaseEnd: 0, phaseDur: 0, pauseLeft: 0, onEnd: null, netError: false, ready: false,
-    duel: null, board: null, ladder: null, ladderStart: null, champion: null, anyRight: false, swapInfo: null
+    duel: null, board: null, ladder: null, ladderStart: null, champion: null, anyRight: false, swapInfo: null,
+    kara: null, karaOn: true, ensayo: /[?&]ensayo=1/.test(location.search)
   };
+  try { G.karaOn = localStorage.getItem('qls-kara') !== 'off'; } catch (e) {}
+  // Orden de las rondas (el karaoke va entre el «¿Quién lo sabe?» y el duelo).
+  const order = () => G.karaOn ? [1, 2, 6, 3, 4, 5] : [1, 2, 3, 4, 5];
+  const roundNo = () => Math.max(1, order().indexOf(G.round) + 1);
+
+  // ---------- Canciones ----------
+  function songPrefs() { try { return JSON.parse(localStorage.getItem('qls-songs') || '{}'); } catch (e) { return {}; } }
+  function songOn(s) { const p = songPrefs(); return p[s.id] != null ? p[s.id] : !s.rev; }
+  function toggleSong(id) {
+    const p = songPrefs(), s = QLS_SONGS.list.find((x) => x.id === id); if (!s) return;
+    p[id] = !songOn(s);
+    try { localStorage.setItem('qls-songs', JSON.stringify(p)); } catch (e) {}
+  }
+  function pickSong(used) {
+    const on = QLS_SONGS.list.filter(songOn);
+    const pool = on.length ? on : QLS_SONGS.list.filter((x) => !x.rev);
+    let h = [];
+    try { h = JSON.parse(localStorage.getItem('qls-sung') || '[]'); } catch (e) {}
+    let cand = pool.filter((x) => !used.includes(x.id) && !h.includes(x.id));
+    if (!cand.length) { h = []; cand = pool.filter((x) => !used.includes(x.id)); }
+    if (!cand.length) cand = pool;
+    const s = cand[Math.floor(Math.random() * cand.length)];
+    h.push(s.id); if (h.length >= pool.length) h = [s.id];
+    try { localStorage.setItem('qls-sung', JSON.stringify(h)); } catch (e) {}
+    return s.id;
+  }
 
   let room;
   function openRoom() {
@@ -93,7 +120,7 @@
     }
     const p = byCid(cid);
     if (!p) return;
-    const D = G.duel, B = G.board;
+    const D = G.duel, B = G.board, K = G.kara;
     if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
@@ -109,6 +136,7 @@
       const c = B.cells[m.i]; if (c && !c.used) { G.onEnd = null; A.sfx('select'); boardPicked(m.i); }
     }
     else if (m.t === 'swap' && G.phase === 'swapPick' && !G.paused && B && p.id === B.chooser) { G.onEnd = null; doSwap(m.target); }
+    else if (K && p.id === K.singer) karaMessage(m);
   }
 
   function onLeave(cid) {
@@ -134,28 +162,32 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { lobby: 'lobby', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
+    else if (phase === 'karaSing') A.music(null);
+    else if (phase === 'karaResult') { A.music(null); A.sfx('reveal'); A.sfx(G.kara && G.kara.score >= 150 ? 'right' : 'wrong'); }
     else if (phase === 'final') { A.music(null); A.sfx('win'); setTimeout(() => { if (G.phase === 'final') A.music('party'); }, 3600); }
     else if (music[phase]) A.music(music[phase]);
   }
   function unlockAudio() {
     if (A.unlocked) return;
     A.init();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult'].includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
   function setPaused(v) {
-    if (G.phase === 'lobby' || G.phase === 'final' || G.paused === v) return;
+    if (G.phase === 'lobby' || G.phase === 'final' || G.phase === 'ensayo' || G.paused === v) return;
+    if (G.phase === 'karaSing') A.karaokeStop(); // al continuar, el cantante vuelve a empezar
     if (v) {
       G.pauseLeft = Math.max(0, G.phaseEnd - Date.now()); G.paused = true;
       if (G.cur) G.cur.pausedAt = Date.now();
     } else {
       G.paused = false; G.phaseEnd = Date.now() + G.pauseLeft;
       if (G.cur && G.cur.pausedAt) for (const l in G.cur.levels) G.cur.levels[l].deadline += Date.now() - G.cur.pausedAt;
+      if (G.phase === 'karaSing') { G.onEnd = null; return karaStart(); }
     }
     focusIndex = 0; render(); sync();
   }
@@ -173,11 +205,12 @@
     if (!G.players.length) return;
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
-    G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null;
-    startRound(1);
+    G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null;
+    startRound(order()[0]);
   }
   function toLobby() {
-    G.paused = false; G.cur = null; G.round = 0; G.duel = null; G.board = null; G.ladder = null;
+    G.paused = false; G.cur = null; G.round = 0; G.duel = null; G.board = null; G.ladder = null; G.kara = null;
+    A.karaokeStop();
     G.players = G.players.filter((p) => p.online);
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     setPhase('lobby');
@@ -189,6 +222,7 @@
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
     if (r === 5) setupLadder();
+    if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
     setPhase('intro', 7000, roundStep);
   }
   function roundStep() {
@@ -200,12 +234,14 @@
       else askQuestion();
     } else if (r === 3) duelNext();
     else if (r === 4) boardNext();
+    else if (r === 6) karaNext();
     else ladderNext();
   }
   function roundEnd() {
     G.cur = null;
-    if (G.round >= 5) return finish();
-    setPhase('scores', 8000, () => startRound(G.round + 1));
+    if (G.round === 5) return finish();
+    const o = order(), next = o[o.indexOf(G.round) + 1] || 5;
+    setPhase('scores', 8000, () => startRound(next));
   }
   function finish() {
     G.cur = null;
@@ -382,6 +418,62 @@
     } else boardNext();
   }
 
+  // ---------- Ronda del karaoke ----------
+  // La tele pone el acompañamiento, la letra y las notas; el móvil del cantante escucha y puntúa.
+  const LEAD = 1500; // margen para que el aviso de inicio llegue al móvil
+  function karaNext() {
+    const K = G.kara;
+    A.karaokeStop();
+    const next = online().filter((p) => !K.done.includes(p.id)).sort((a, b) => a.score - b.score)[0];
+    if (!next) return roundEnd();
+    K.done.push(next.id);
+    Object.assign(K, { singer: next.id, song: pickSong(K.used), ready: false, nomic: false, score: null, pct: null, trail: [], t0: 0 });
+    K.used.push(K.song);
+    setPhase('karaPrep', 25000, karaStart);
+  }
+  function karaStart() {
+    const K = G.kara, s = QLS_SONGS.get(K.song), p = byId(K.singer);
+    if (!p || !p.online) return karaNext();
+    K.take++; K.trail = []; K.score = null; K.t0 = Date.now() + LEAD;
+    const ms = (s.countIn * s.spb + s.dur) * 1000;
+    A.karaoke(s, performance.now() + LEAD);
+    setPhase('karaSing', LEAD + ms + 5000, karaFinish);
+  }
+  function karaFinish() {
+    const K = G.kara, p = byId(K.singer);
+    A.karaokeStop();
+    if (K.score == null) { K.score = 0; K.pct = 0; }
+    if (p) p.score += K.score;
+    K.results.push({ id: K.singer, song: K.song, score: K.score });
+    setPhase('karaResult', 7000, karaNext);
+  }
+  function karaMessage(m) {
+    const K = G.kara;
+    if (m.t === 'karaReady' && G.phase === 'karaPrep' && !G.paused) {
+      G.onEnd = null;
+      if (m.ok) { K.ready = true; karaStart(); }
+      else { K.nomic = true; karaFinish(); }
+    } else if (m.t === 'pitch' && G.phase === 'karaSing' && m.take === K.take) {
+      K.trail.push({ s: Number(m.s) || 0, m: typeof m.m === 'number' && m.m > 0 ? m.m : null });
+      if (K.trail.length > 120) K.trail.shift();
+    } else if (m.t === 'karaScore' && G.phase === 'karaSing' && m.take === K.take && K.score == null) {
+      K.score = Math.max(0, Math.min(300, Math.round(Number(m.score) || 0)));
+      K.pct = Math.max(0, Math.min(1, Number(m.pct) || 0));
+      setTimeout(() => { if (G.phase === 'karaSing' && !G.paused) endPhase(); }, 900);
+    }
+  }
+
+  // ---------- Modo ensayo: escuchar cada canción con la melodía guía ----------
+  let ensayoFocus = 0;
+  function ensayoPlay(id) {
+    const s = QLS_SONGS.get(id); if (!s) return;
+    ensayoFocus = focusIndex;
+    G.kara = { singer: null, song: id, take: 1, trail: [], t0: Date.now() + 600, guide: true };
+    A.karaoke(s, performance.now() + 600, { guide: true });
+    setPhase('karaSing', 600 + (s.countIn * s.spb + s.dur) * 1000 + 2000, ensayoBack);
+  }
+  function ensayoBack() { A.karaokeStop(); G.onEnd = null; setPhase('ensayo'); focusIndex = ensayoFocus; applyFocus(); }
+
   // ---------- Ronda 5: la final ----------
   function setupLadder() {
     const max = Math.max(0, ...online().map((p) => p.score));
@@ -410,7 +502,14 @@
       isHost: p === host(), me: { id: p.id, name: p.name, color: p.color, level: p.level, score: p.score, step: G.ladder ? G.ladder[p.id] || 0 : null },
       players: G.players.map((x) => ({ id: x.id, name: x.name, color: x.color, online: x.online, score: x.score }))
     };
+    v.roundNo = roundNo(); v.roundsTotal = order().length;
     if (G.phase === 'intro') { v.roundName = ROUNDS[G.round].name; v.rule = ROUNDS[G.round].rule; }
+    const K = G.kara;
+    if (K && G.round === 6 && K.singer) {
+      const sg = QLS_SONGS.get(K.song);
+      v.kara = { singer: mini(byId(K.singer)), isSinger: p.id === K.singer, song: K.song, title: sg.t, take: K.take, remain: remaining(),
+        startIn: G.phase === 'karaSing' && !G.paused ? K.t0 - Date.now() : null, score: K.score, pct: K.pct, nomic: K.nomic };
+    }
     const l = levelFor(p);
     if ((G.phase === 'question' || G.phase === 'reveal') && G.cur) {
       v.cat = G.cur.cat;
@@ -483,6 +582,10 @@
         }
       } else if (mode === 'lobby') status = '<span class="lvl" style="--lc:' + LEVELS[p.level].color + '">' + LEVELS[p.level].name + '</span>';
       else if (mode === 'boardPick' && B && p.id === B.chooser) status = '<b class="gold">Elige casilla</b>';
+      else if (mode === 'karaPrep' && G.kara) {
+        const r = G.kara.results.find((x) => x.id === p.id);
+        status = p.id === G.kara.singer ? '<b class="gold">Al micro</b>' : r ? '<b class="ok">+' + r.score + '</b>' : '<span>Espera turno</span>';
+      }
       const isHost = p === host() ? '<i class="crown">Anfitrión</i>' : '';
       const steps = G.ladder ? '<div class="mini-ladder">' + Array.from({ length: 10 }, (_, k) => '<i' + (k < (G.ladder[p.id] || 0) ? ' class="on"' : '') + '></i>').join('') + '</div>' : '';
       return '<div class="atril' + (p.online ? '' : ' off') + (dim ? ' dim' : '') + '" style="--pc:' + p.color + '">' + isHost +
@@ -499,7 +602,9 @@
     else if (G.round === 3 && G.duel) info = 'Duelo ' + Math.min(G.duel.n + (G.phase === 'duelResult' ? 0 : 1), G.duel.total) + ' de ' + G.duel.total + (G.phase === 'question' || G.phase === 'reveal' ? ' · Pregunta ' + Math.min(G.duel.q + 1, 3) + ' de 3' : '');
     else if (G.round === 4 && G.board) info = 'Quedan ' + G.board.cells.filter((c) => !c.used).length + ' casillas';
     else if (G.round === 5) info = 'Pregunta ' + Math.max(1, G.qIndex + (G.phase === 'question' ? 1 : 0));
-    return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ronda ' + G.round + ' · ' + R.name +
+    else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
+    if (G.ensayo) return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ensayo de canciones</div></header>';
+    return '<header class="topbar"><div class="brand">¿Quién lo sabe?</div><div class="round">Ronda ' + roundNo() + ' · ' + R.name +
       (info ? ' <span>' + info + '</span>' : '') + '</div></header>';
   }
 
@@ -534,14 +639,14 @@
       h = '<div class="lobby"><section class="lobby-left"><h1 class="logo">¿Quién lo sabe?</h1>' +
         '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>' +
         '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>' +
-        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
+        buttons([{ act: 'start', label: n ? 'Empezar partida (' + n + ')' : 'Esperando concursantes', primary: true, disabled: !n }, { act: 'kara', label: 'Karaoke: ' + (G.karaOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }]) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">Pulsa OK en el mando para activar el sonido</div>') +
         '<div class="url">' + esc(url.replace(/^https?:\/\//, '').replace(/\?.*$/, '')) + '</div></section></div>' + atriles('lobby');
     } else if (ph === 'intro') {
       const R = ROUNDS[G.round];
-      h = '<div class="intro"><div class="intro-n">Ronda ' + G.round + ' de 5</div><h1>' + R.name + '</h1><p>' + R.rule + '</p></div>' + atriles('intro');
+      h = '<div class="intro"><div class="intro-n">Ronda ' + roundNo() + ' de ' + order().length + '</div><h1>' + R.name + '</h1><p>' + R.rule + '</p></div>' + atriles('intro');
     } else if (ph === 'vote') {
       h = topbar() + '<div class="center-stage"><div class="cat-label">Categoría</div><div class="cat-big">' + esc(G.cur.cat) + '</div>' +
         '<p>¿Quién crees que acertará? Vota en secreto en tu móvil.</p>' + timerBar() + '</div>' + atriles('vote');
@@ -581,6 +686,27 @@
           B.cells.map((c, i) => '<div class="cell' + (c.used ? ' used' : '') + (i === B.cell ? ' last' : '') + '">' + (c.used ? '' : c.value) + '</div>').join('') + '</div>' +
           '<div class="board-timer">' + timerBar() + '</div>' + atriles(ph);
       }
+    } else if (ph === 'ensayo') {
+      h = topbar() + '<div class="ensayo"><p class="ensayo-note">Escucha cada canción con la melodía guía. Las marcadas «por revisar» se transcribieron de memoria: actívalas solo si suenan bien.</p><div class="song-grid">' +
+        QLS_SONGS.list.map((s) => '<div class="song-row' + (songOn(s) ? ' on' : '') + '"><div class="song-t"><b>' + esc(s.t) + '</b><small>' + esc(s.a) + (s.rev ? ' · <em>por revisar</em>' : '') + '</small></div>' +
+          '<button class="focusable" data-act="play:' + s.id + '">Escuchar</button><button class="focusable tog" data-act="tog:' + s.id + '">' + (songOn(s) ? 'En el juego' : 'Fuera') + '</button></div>').join('') +
+        '</div></div>';
+    } else if (ph === 'karaPrep') {
+      const K = G.kara, p = byId(K.singer), sg = QLS_SONGS.get(K.song);
+      h = topbar() + '<div class="center-stage"><div class="cat-label">Le toca cantar a</div><div class="cat-big" style="color:' + p.color + '">' + esc(p.name) + '</div>' +
+        '<div class="song-card"><b>' + esc(sg.t) + '</b><small>' + esc(sg.a) + '</small></div>' +
+        '<p>Coge el móvil, pulsa <b>Activar micrófono</b> y acércatelo a la boca.</p>' + timerBar() + '</div>' + atriles('karaPrep');
+    } else if (ph === 'karaSing') {
+      const K = G.kara, p = byId(K.singer), sg = QLS_SONGS.get(K.song);
+      h = topbar() + '<div class="kara"><div class="kara-head">' + (p ? nameTag(p) + ' canta ' : (K.guide ? 'Ensayo · ' : '')) + '<b>' + esc(sg.t) + '</b></div>' +
+        '<canvas id="roll" width="1728" height="430"></canvas><div class="lyrics"><div class="ly-now" id="lyNow"></div><div class="ly-next" id="lyNext"></div></div></div>';
+    } else if (ph === 'karaResult') {
+      const K = G.kara, p = byId(K.singer), sg = QLS_SONGS.get(K.song);
+      const stars = Math.round(5 * K.score / 300);
+      const word = K.nomic ? 'Sin micrófono' : K.score >= 270 ? '¡Estrella del plató!' : K.score >= 200 ? '¡Qué voz!' : K.score >= 120 ? '¡Muy bien!' : K.score > 0 ? 'Valiente actuación' : 'Hoy no era tu canción';
+      h = topbar() + '<div class="center-stage"><div class="cat-label">' + esc(sg.t) + '</div><div class="cat-big small" style="color:' + p.color + '">' + esc(p.name) + '</div>' +
+        '<div class="kara-stars">' + Array.from({ length: 5 }, (_, k) => '<i' + (k < stars ? ' class="on"' : '') + '>★</i>').join('') + '</div>' +
+        '<div class="kara-score">+' + K.score + '</div><p>' + word + (K.pct != null && !K.nomic ? ' · afinación ' + Math.round(K.pct * 100) + ' %' : '') + '</p></div>' + atriles('scores');
     } else if (ph === 'ladder') {
       const ps = G.players.filter((p) => p.online || (G.ladder[p.id] || 0) > 0);
       h = topbar() + '<div class="ladder"><div class="rungs">' + Array.from({ length: 10 }, (_, k) => '<div class="rung"><span>' + (10 - k) + '</span></div>').join('') + '</div>' +
@@ -604,8 +730,9 @@
         buttons([{ act: 'resume', label: 'Continuar', primary: true }, { act: 'skip', label: 'Saltar' }, { act: 'end', label: 'Terminar partida' }]) + '</div></div>';
     }
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
-    if (ph !== 'lobby' && ph !== 'final' && !G.paused) h += '<div class="hint">Atrás: pausa</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '');
+    const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
+    if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
@@ -640,6 +767,87 @@
     });
   }
 
+  // ---------- Karaoke: rollo de notas, letra y voz del cantante en directo ----------
+  let lyIdx = -2;
+  function drawKara() {
+    requestAnimationFrame(drawKara);
+    const cv = G.phase === 'karaSing' && G.kara && document.getElementById('roll');
+    if (!cv) { lyIdx = -2; return; }
+    const K = G.kara, s = QLS_SONGS.get(K.song), x = cv.getContext('2d');
+    const W = cv.width, H = cv.height, PX = 330, PPS = 250;
+    const t = G.paused ? -99 : (Date.now() - K.t0) / 1000 - s.countIn * s.spb;
+    const lo = s.lo - 3, hi = s.hi + 3;
+    const y = (m) => H - 24 - (m - lo) / (hi - lo) * (H - 48);
+    const nh = Math.max(16, (H - 48) / (hi - lo) * 0.9);
+    x.clearRect(0, 0, W, H);
+    // Pentagrama de fondo
+    for (let m = Math.ceil(lo); m <= hi; m++) {
+      x.fillStyle = m % 12 === 0 ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.035)';
+      x.fillRect(0, y(m) - 1, W, 2);
+    }
+    // Notas
+    let cur = null;
+    for (const n of s.notes) {
+      const x0 = PX + (n.t - t) * PPS, w = Math.max(10, n.d * PPS - 6);
+      if (x0 > W || x0 + w < 0) continue;
+      const now = n.t <= t && t < n.t + n.d;
+      if (now) cur = n;
+      x.fillStyle = now ? '#ffd23f' : n.t + n.d < t ? 'rgba(34,224,208,.28)' : '#22e0d0';
+      if (now) { x.shadowColor = '#ffd23f'; x.shadowBlur = 28; }
+      rr(x, x0, y(n.m) - nh / 2, w, nh, nh / 2); x.fill();
+      x.shadowBlur = 0;
+    }
+    // Línea de lectura
+    x.fillStyle = 'rgba(255,77,94,.9)'; x.fillRect(PX - 2, 10, 4, H - 20);
+    // Voz del cantante (llega del móvil con su tiempo de canción)
+    const p = byId(K.singer);
+    if (p && K.trail.length) {
+      const near = (m, ref) => m + 12 * Math.round((ref - m) / 12);
+      let last = null;
+      x.lineWidth = 6; x.lineCap = 'round'; x.strokeStyle = p.color; x.globalAlpha = 0.85;
+      x.beginPath();
+      for (const q of K.trail) {
+        if (q.s < t - 1.4 || q.s > t + 0.2) { last = null; continue; }
+        if (q.m == null) { last = null; continue; }
+        const ref = (s.notes.find((n) => n.t <= q.s && q.s < n.t + n.d) || cur || s.notes[0]).m;
+        const px = PX + (q.s - t) * PPS, py = y(Math.max(lo, Math.min(hi, near(q.m, ref))));
+        if (last) x.lineTo(px, py); else x.moveTo(px, py);
+        last = { px, py, m: near(q.m, ref), ref };
+      }
+      x.stroke(); x.globalAlpha = 1;
+      if (last && last.px > PX - 40) {
+        const ok = Math.abs(last.m - last.ref) <= 0.7;
+        x.beginPath(); x.arc(last.px, last.py, 15, 0, 7);
+        x.fillStyle = ok ? '#7dff9a' : p.color; x.shadowColor = ok ? '#7dff9a' : p.color; x.shadowBlur = ok ? 36 : 12; x.fill(); x.shadowBlur = 0;
+      }
+    }
+    // Cuenta atrás
+    if (t < 0 && t > -s.countIn * s.spb - 0.5) {
+      const left = Math.ceil(-t / s.spb);
+      x.font = '160px "Lilita One"'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = '#ffd23f'; x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 20;
+      x.fillText(left > s.countIn ? '' : left, W / 2, H / 2); x.shadowBlur = 0;
+    } else if (G.paused) {
+      x.font = '64px "Lilita One"'; x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText('En pausa: al continuar se empieza de nuevo', W / 2, H / 2);
+    }
+    // Letra: línea actual con barrido y la siguiente
+    const tl = t + 0.35;
+    let i = s.lines.findIndex((l) => tl >= l.t0 && tl < l.t1);
+    if (i < 0) i = tl < 0 ? 0 : -1;
+    const nowEl = document.getElementById('lyNow'), nextEl = document.getElementById('lyNext');
+    if (i !== lyIdx && nowEl) {
+      lyIdx = i;
+      nowEl.textContent = i >= 0 ? s.lines[i].text : '';
+      nextEl.textContent = i >= 0 && s.lines[i + 1] ? s.lines[i + 1].text : '';
+      nowEl.classList.remove('in'); void nowEl.offsetWidth; nowEl.classList.add('in');
+    }
+    if (nowEl && i >= 0) {
+      const L = s.lines[i], f = Math.max(0, Math.min(1, (t - L.t0) / (L.t1 - L.t0)));
+      nowEl.style.setProperty('--p', (f * 100).toFixed(1) + '%');
+    }
+  }
+  function rr(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
+
   // ---------- Mando a distancia ----------
   let focusIndex = 0;
   function focusables() { return Array.from(stage.querySelectorAll('.focusable:not([disabled])')); }
@@ -659,6 +867,9 @@
     if (a === 'start' || a === 'again') startGame();
     else if (a === 'full') { const d = document.documentElement; (d.requestFullscreen || d.webkitRequestFullscreen || function () {}).call(d); }
     else if (a === 'music') { A.setMusicOn(!A.musicOn); render(); }
+    else if (a === 'kara') { G.karaOn = !G.karaOn; try { localStorage.setItem('qls-kara', G.karaOn ? 'on' : 'off'); } catch (e) {} render(); }
+    else if (a.startsWith('play:')) { unlockAudio(); ensayoPlay(a.slice(5)); }
+    else if (a.startsWith('tog:')) { toggleSong(a.slice(4)); render(); }
     else if (a === 'resume') setPaused(false);
     else if (a === 'skip') { G.paused = false; endPhase(); }
     else if (a === 'end') toLobby();
@@ -676,6 +887,7 @@
       const el = f[focusIndex];
       if (el) { act(el.dataset.act); e.preventDefault(); }
     } else if (BACK.includes(k)) {
+      if (G.ensayo) { if (G.phase === 'karaSing') { e.preventDefault(); ensayoBack(); } return; }
       if (G.phase === 'lobby') return;
       e.preventDefault();
       if (G.phase === 'final') toLobby(); else setPaused(!G.paused);
@@ -683,6 +895,7 @@
   });
   history.pushState({ qls: 1 }, '');
   addEventListener('popstate', () => {
+    if (G.ensayo) { history.pushState({ qls: 1 }, ''); if (G.phase === 'karaSing') ensayoBack(); return; }
     if (G.phase !== 'lobby') { history.pushState({ qls: 1 }, ''); if (G.phase === 'final') toLobby(); else setPaused(!G.paused); }
   });
 
@@ -691,7 +904,8 @@
   addEventListener('resize', fit); fit();
 
   QLS.wakeLock();
-  openRoom();
+  if (G.ensayo) G.phase = 'ensayo'; else openRoom();
   render();
-  window.__qls = G; window.__qlsRender = render; // para pruebas
+  requestAnimationFrame(drawKara);
+  window.__qls = G; window.__qlsRender = render; window.__qlsRound = startRound; // para pruebas
 })();
