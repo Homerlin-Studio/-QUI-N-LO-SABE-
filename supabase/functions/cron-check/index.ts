@@ -1,0 +1,37 @@
+// Revisión diaria (la lanza GitHub Actions). Mantiene despierto el proyecto gratuito de Supabase
+// (se pausa tras 7 días sin actividad), limpia restos y avisa por correo si algún límite del plan
+// gratuito se acerca a lo que permitiría un buen uso del juego.
+import { admin, env, getSetting, json } from '../_shared/util.ts';
+import { layout, sendMail } from '../_shared/mail.ts';
+
+Deno.serve(async (req) => {
+  if (!env('CRON_SECRET') || req.headers.get('x-cron-secret') !== env('CRON_SECRET')) return json({ error: 'no' }, 401);
+  const db = admin();
+  await db.from('tv_pairings').delete().lt('expires_at', new Date(Date.now() - 86400e3).toISOString());
+
+  const { data: u, error } = await db.rpc('_usage');
+  if (error) return json({ error: error.message }, 500);
+  const warn: string[] = [];
+  const pct = (a: number, b: number) => Math.round((100 * a) / b);
+  if (u.db_bytes > 0.8 * u.db_limit_bytes) warn.push(`Base de datos al ${pct(u.db_bytes, u.db_limit_bytes)} % (${(u.db_bytes / 1048576).toFixed(0)} de 500 MB).`);
+  if (u.mau > 0.8 * u.mau_limit) warn.push(`Usuarios activos del mes: ${u.mau} de ${u.mau_limit}.`);
+  if (u.emails_today > 0.7 * u.emails_day_limit) warn.push(`Correos de hoy: unos ${u.emails_today} de ${u.emails_day_limit} diarios del plan gratuito de Resend. Si se pasa, los clientes no reciben el código para entrar.`);
+  if (u.emails_month > 0.8 * u.emails_month_limit) warn.push(`Correos del mes: unos ${u.emails_month} de ${u.emails_month_limit}.`);
+  const { count: fails } = await db.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'paid').is('invoice_number', null);
+  if (fails) warn.push(`${fails} pedido(s) pagados sin factura emitida. Revísalos en el panel (Pedidos → Sin factura).`);
+  if (!env('RESEND_API_KEY')) warn.push('Falta RESEND_API_KEY: no se envían correos.');
+
+  const alerts = await getSetting<{ email?: string }>(db, 'alerts');
+  let sent = false;
+  if (warn.length) {
+    // Un aviso como mucho cada 3 días por el mismo motivo general.
+    const key = 'limites';
+    const { data: last } = await db.from('alerts_sent').select('sent_at').eq('key', key).maybeSingle();
+    if (!last || Date.now() - new Date(last.sent_at).getTime() > 3 * 86400e3) {
+      sent = await sendMail(db, 'alerta', alerts.email || 'info@homerlin.com', 'Aviso de tvshow.es: revisa los límites del plan',
+        layout('Revisa los límites del plan gratuito', '<ul>' + warn.map((w) => `<li>${w}</li>`).join('') + '</ul><p>Para ampliar: Supabase → Settings → Billing (plan Pro) o Resend → Billing.</p>'));
+      if (sent) await db.from('alerts_sent').upsert({ key, sent_at: new Date().toISOString() });
+    }
+  }
+  return json({ ok: true, usage: u, warn, sent });
+});

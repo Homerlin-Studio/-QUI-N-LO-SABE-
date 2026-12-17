@@ -1,0 +1,319 @@
+// Panel de administración de tvshow.es: resumen, usuarios, pedidos, códigos de licencia y ajustes.
+// Todo pasa por funciones del servidor que comprueban que quien llama es administrador.
+(function () {
+  var C = window.TVSHOW_CONFIG || {};
+  var main = document.getElementById('main'), modal = document.getElementById('modal');
+  var who = document.getElementById('who'), logoutBtn = document.getElementById('logout'), pwBtn = document.getElementById('pwBtn');
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var money = function (cents) { return new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format((cents || 0) / 100); };
+  var date = function (d, short) { return d ? new Date(d).toLocaleString('es-ES', short ? { day: 'numeric', month: 'short', year: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; };
+  var $ = function (s, root) { return (root || document).querySelector(s); };
+  var $$ = function (s, root) { return Array.prototype.slice.call((root || document).querySelectorAll(s)); };
+
+  if (!C.supabaseUrl || !C.supabaseKey) { main.innerHTML = '<div class="card"><h2>Falta conectar Supabase</h2><p class="muted">Rellena supabaseUrl y supabaseKey en config.js.</p></div>'; return; }
+  var sb = supabase.createClient(C.supabaseUrl, C.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'tvs-admin-auth' } });
+
+  async function rpc(name, args) { var r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
+  async function fn(name, body) {
+    var r = await sb.functions.invoke(name, { body: body });
+    if (r.error) { var d = null; try { d = await r.error.context.json(); } catch (e) {} throw new Error((d && (d.detail || d.error)) || r.error.message); }
+    return r.data;
+  }
+  function busy(btn, on) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.t = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; } else if (btn.dataset.t) btn.innerHTML = btn.dataset.t; }
+  function note(el, text, kind) { if (el) el.innerHTML = text ? '<div class="msg ' + (kind || 'err') + '">' + esc(text) + '</div>' : ''; }
+  function openModal(html, small) { modal.innerHTML = '<div class="modal"><div class="box' + (small ? ' sm' : '') + '"><button class="x" data-x>×</button>' + html + '</div></div>'; $('.modal', modal).onclick = function (e) { if (e.target.classList.contains('modal') || e.target.hasAttribute('data-x')) closeModal(); }; }
+  function closeModal() { modal.innerHTML = ''; }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+  function download(name, text) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + text], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click(); }
+  var csv = function (rows) { return rows.map(function (r) { return r.map(function (v) { v = v == null ? '' : String(v); return /[";\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(';'); }).join('\n'); };
+
+  // ------------------------------------------------------------ acceso
+  function loginView(err) {
+    who.textContent = ''; logoutBtn.classList.add('hidden'); pwBtn.classList.add('hidden');
+    main.innerHTML = '<div class="card" style="max-width:460px;margin:40px auto"><h2>Acceso de administración</h2>' + (err ? '<div class="msg err">' + esc(err) + '</div>' : '') +
+      '<form id="fl"><div class="f"><label>Email</label><input id="em" type="email" autocomplete="username" required></div>' +
+      '<div class="f"><label>Contraseña</label><input id="pw" type="password" autocomplete="current-password" required></div><div id="ml"></div>' +
+      '<button class="btn full">Entrar</button></form><p class="small center"><button class="link" id="otp">Entrar con un código por email</button></p></div>';
+    $('#fl').onsubmit = async function (e) {
+      e.preventDefault(); var b = this.querySelector('button'); busy(b, true);
+      var r = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
+      busy(b, false);
+      if (r.error) return note($('#ml'), 'Email o contraseña incorrectos.');
+      start();
+    };
+    $('#otp').onclick = async function () {
+      var em = $('#em').value.trim(); if (!em) return note($('#ml'), 'Escribe tu email.');
+      var r = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: false } });
+      if (r.error) return note($('#ml'), r.error.message);
+      main.innerHTML = '<div class="card" style="max-width:460px;margin:40px auto"><h2>Código enviado</h2><p class="muted">Escribe el código que te ha llegado a ' + esc(em) + '.</p><form id="fc"><div class="f"><input id="cd" class="code-in" inputmode="numeric" autocomplete="one-time-code" required></div><div id="mc"></div><button class="btn full">Entrar</button></form></div>';
+      $('#fc').onsubmit = async function (e) {
+        e.preventDefault();
+        var v = await sb.auth.verifyOtp({ email: em, token: $('#cd').value.replace(/\D/g, ''), type: 'email' });
+        if (v.error) return note($('#mc'), 'Código incorrecto o caducado.');
+        start();
+      };
+    };
+  }
+
+  async function start() {
+    var s = await sb.auth.getSession();
+    if (!s.data.session) return loginView();
+    var ok = false; try { ok = await rpc('is_admin'); } catch (e) {}
+    if (!ok) { await sb.auth.signOut(); return loginView('Esta cuenta no tiene acceso de administración.'); }
+    who.textContent = s.data.session.user.email;
+    logoutBtn.classList.remove('hidden'); pwBtn.classList.remove('hidden');
+    var me = await rpc('my_account');
+    shell();
+    if (me.profile.must_change_password) passwordModal(true);
+  }
+  logoutBtn.onclick = async function () { await sb.auth.signOut(); loginView(); };
+  pwBtn.onclick = function () { passwordModal(false); };
+
+  function passwordModal(forced) {
+    openModal('<h2>' + (forced ? 'Elige tu contraseña' : 'Cambiar contraseña') + '</h2>' + (forced ? '<p class="muted">Estás usando la contraseña temporal. Pon una tuya antes de seguir.</p>' : '') +
+      '<form id="fpw"><div class="f"><label>Nueva contraseña (mínimo 10 caracteres)</label><input id="p1" type="password" autocomplete="new-password" minlength="10" required></div>' +
+      '<div class="f"><label>Repítela</label><input id="p2" type="password" autocomplete="new-password" required></div><div id="mpw"></div><button class="btn">Guardar</button></form>', true);
+    if (forced) { var x = $('[data-x]', modal); if (x) x.remove(); $('.modal', modal).onclick = null; }
+    $('#fpw').onsubmit = async function (e) {
+      e.preventDefault();
+      if ($('#p1').value.length < 10) return note($('#mpw'), 'Mínimo 10 caracteres.');
+      if ($('#p1').value !== $('#p2').value) return note($('#mpw'), 'Las dos contraseñas no coinciden.');
+      var b = this.querySelector('button'); busy(b, true);
+      var r = await sb.auth.updateUser({ password: $('#p1').value });
+      busy(b, false);
+      if (r.error) return note($('#mpw'), r.error.message);
+      await rpc('clear_must_change_password');
+      closeModal();
+    };
+  }
+
+  // ------------------------------------------------------------ estructura
+  var TABS = [['resumen', '📊 Resumen'], ['usuarios', '👥 Usuarios'], ['pedidos', '🧾 Pedidos'], ['codigos', '🎁 Códigos de licencia'], ['ajustes', '⚙️ Ajustes']];
+  var tab = (location.hash.slice(1) || 'resumen');
+  function shell() {
+    main.innerHTML = '<nav class="tabs">' + TABS.map(function (t) { return '<button data-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</nav><section id="view"></section>';
+    $$('[data-tab]').forEach(function (b) { b.onclick = function () { go(b.dataset.tab); }; });
+    go(TABS.some(function (t) { return t[0] === tab; }) ? tab : 'resumen');
+  }
+  function go(t) {
+    tab = t; history.replaceState(null, '', '#' + t);
+    $$('[data-tab]').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+    $('#view').innerHTML = '<div class="card center"><span class="spin"></span></div>';
+    ({ resumen: viewSummary, usuarios: viewUsers, pedidos: viewOrders, codigos: viewCodes, ajustes: viewSettings })[t]().catch(function (e) { $('#view').innerHTML = '<div class="msg err">' + esc(e.message) + '</div>'; });
+  }
+
+  // ------------------------------------------------------------ resumen
+  async function viewSummary() {
+    var s = await rpc('admin_stats'), u = s.usage;
+    var kpi = function (v, l, alert) { return '<div class="kpi' + (alert ? ' alert' : '') + '"><b>' + v + '</b><span>' + l + '</span></div>'; };
+    var bar = function (label, a, b, fmt) { var p = Math.min(100, Math.round(100 * a / b)); return '<div style="margin:0 0 14px"><div class="row" style="justify-content:space-between"><b>' + label + '</b><span class="muted small">' + (fmt ? fmt(a) : a) + ' de ' + (fmt ? fmt(b) : b) + ' (' + p + ' %)</span></div><div class="bar"><i class="' + (p >= 80 ? 'hi' : '') + '" style="width:' + Math.max(1, p) + '%"></i></div></div>'; };
+    var mb = function (x) { return (x / 1048576).toFixed(0) + ' MB'; };
+    $('#view').innerHTML = '<div class="kpis">' +
+      kpi(s.users, 'usuarios registrados') + kpi(s.licenses, 'licencias activas') + kpi(s.licenses_paid, 'compradas') + kpi(s.licenses_code, 'por código') +
+      kpi(money(s.revenue_cents), 'ingresos totales (' + s.orders_paid + ' pedidos)') + kpi(money(s.revenue_30d_cents), 'ingresos últimos 30 días') +
+      kpi(s.codes_free, 'códigos sin usar') + kpi(s.screens_24h, 'pantallas jugando (24 h)') +
+      kpi(s.invoice_errors, 'pedidos sin factura', s.invoice_errors > 0) + kpi(s.suspicious, 'cuentas con muchas pantallas', s.suspicious > 0) + '</div>' +
+      (s.invoice_errors ? '<div class="msg err">Hay ' + s.invoice_errors + ' pedido(s) pagados sin factura. <button class="link" id="goInv">Revisarlos</button></div>' : '') +
+      (s.suspicious ? '<div class="msg info">Hay ' + s.suspicious + ' cuenta(s) que han activado muchas pantallas este mes (posible cuenta compartida). <button class="link" id="goSus">Verlas</button></div>' : '') +
+      '<div class="card"><h3>Uso del plan gratuito</h3><p class="small muted">Si algo pasa del 80 %, se envía un aviso a ' + esc(C.contactEmail || 'info@homerlin.com') + ' cada día que siga así (como mucho cada 3 días).</p>' +
+      bar('Base de datos (Supabase)', u.db_bytes, u.db_limit_bytes, mb) + bar('Usuarios activos del mes (Supabase)', u.mau, u.mau_limit) +
+      bar('Correos hoy (Resend, aprox.)', u.emails_today, u.emails_day_limit) + bar('Correos del mes (Resend, aprox.)', u.emails_month, u.emails_month_limit) +
+      '<p class="small muted">El tráfico de Supabase (5 GB al mes) apenas se usa: el juego se sirve desde GitHub Pages y solo pasan por Supabase las comprobaciones de licencia.</p></div>';
+    var gi = $('#goInv'); if (gi) gi.onclick = function () { ordersFilter = 'sin_factura'; go('pedidos'); };
+    var gs = $('#goSus'); if (gs) gs.onclick = function () { usersFilter = 'sospechosos'; go('usuarios'); };
+  }
+
+  // ------------------------------------------------------------ usuarios
+  var usersFilter = 'todos', usersSearch = '', usersPage = 0, PAGE = 50;
+  async function viewUsers() {
+    $('#view').innerHTML = '<div class="card"><div class="tools"><input id="us" type="search" placeholder="Buscar por email, nombre, NIF o teléfono" value="' + esc(usersSearch) + '">' +
+      '<select id="uf">' + [['todos', 'Todos'], ['con_licencia', 'Con licencia'], ['sin_licencia', 'Sin licencia'], ['regalo', 'Con código de regalo'], ['sospechosos', 'Muchas pantallas'], ['bloqueados', 'Bloqueados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === usersFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<button class="btn sm turq" id="newU">+ Crear usuario</button><button class="btn ghost sm" id="expU">Exportar CSV</button></div><div id="ut"></div></div>';
+    var t; $('#us').oninput = function () { clearTimeout(t); t = setTimeout(function () { usersSearch = $('#us').value; usersPage = 0; loadUsers(); }, 300); };
+    $('#uf').onchange = function () { usersFilter = this.value; usersPage = 0; loadUsers(); };
+    $('#newU').onclick = createUserModal;
+    $('#expU').onclick = async function () {
+      var r = await rpc('admin_users', { p_search: usersSearch, p_filter: usersFilter, p_limit: 200, p_offset: 0 });
+      download('usuarios.csv', csv([['email', 'nombre', 'licencia', 'origen', 'pantallas_30d', 'ultimo_juego', 'alta']].concat(r.rows.map(function (u) { return [u.email, u.bill_name, u.license ? 'sí' : 'no', u.source, u.screens_30d, u.last_play, u.created_at]; }))));
+    };
+    await loadUsers();
+  }
+  async function loadUsers() {
+    var r = await rpc('admin_users', { p_search: usersSearch, p_filter: usersFilter, p_limit: PAGE, p_offset: usersPage * PAGE });
+    var src = { stripe: 'Stripe', paypal: 'PayPal', code: 'Código', admin: 'Admin' };
+    $('#ut').innerHTML = '<div class="tbl"><table><thead><tr><th>Email</th><th>Nombre</th><th>Licencia</th><th>Pantallas (30 d)</th><th>Último juego</th><th>Alta</th></tr></thead><tbody>' +
+      (r.rows.length ? r.rows.map(function (u) {
+        return '<tr class="click" data-u="' + u.id + '"><td><b>' + esc(u.email) + '</b>' + (u.is_admin ? ' <span class="pill y">admin</span>' : '') + (u.blocked ? ' <span class="pill r">bloqueado</span>' : '') + '</td><td>' + esc(u.bill_name || '') + '</td>' +
+          '<td>' + (u.license ? '<span class="pill g">activa · ' + (src[u.source] || '') + '</span>' : u.source ? '<span class="pill r">quitada</span>' : '<span class="pill">no</span>') + '</td>' +
+          '<td>' + u.screens_30d + (u.suspicious ? ' <span class="pill r">⚠ revisar</span>' : '') + '</td><td>' + date(u.last_play, true) + '</td><td>' + date(u.created_at, true) + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="muted center">Sin resultados</td></tr>') + '</tbody></table></div>' + pager(r.total, usersPage, function (p) { usersPage = p; loadUsers(); });
+    $$('[data-u]').forEach(function (tr) { tr.onclick = function () { userModal(tr.dataset.u); }; });
+    bindPager();
+  }
+  var pagerCb = null;
+  function pager(total, page, cb) {
+    pagerCb = cb; var pages = Math.ceil(total / PAGE);
+    return '<div class="pager"><span class="muted small">' + total + ' en total</span>' + (pages > 1 ? '<button class="btn ghost sm" data-pg="' + (page - 1) + '"' + (page <= 0 ? ' disabled' : '') + '>‹</button><span class="small">' + (page + 1) + ' / ' + pages + '</span><button class="btn ghost sm" data-pg="' + (page + 1) + '"' + (page >= pages - 1 ? ' disabled' : '') + '>›</button>' : '') + '</div>';
+  }
+  function bindPager() { $$('[data-pg]').forEach(function (b) { b.onclick = function () { pagerCb(+b.dataset.pg); }; }); }
+
+  function createUserModal() {
+    openModal('<h2>Crear usuario</h2><p class="muted small">Para dar acceso a alguien sin que tenga que registrarse. Entrará con su email y el código que le llegue.</p><form id="fcu"><div class="f"><label>Email</label><input id="cu" type="email" required></div><label class="check"><input type="checkbox" id="cl" checked> Darle la licencia de por vida</label><div id="mcu"></div><button class="btn">Crear</button></form>', true);
+    $('#fcu').onsubmit = async function (e) {
+      e.preventDefault(); var b = this.querySelector('button'); busy(b, true);
+      try { var r = await fn('admin', { action: 'create_user', email: $('#cu').value, license: $('#cl').checked }); closeModal(); userModal(r.id); loadUsers(); }
+      catch (err) { busy(b, false); note($('#mcu'), err.message); }
+    };
+  }
+
+  async function userModal(id) {
+    openModal('<div class="center"><span class="spin"></span></div>');
+    var d = await rpc('admin_user', { p_id: id }), p = d.profile, L = d.license;
+    var f = function (k, label, type) { return '<div class="f"><label>' + label + '</label><input data-k="' + k + '" type="' + (type || 'text') + '" value="' + esc(p[k] || '') + '"></div>'; };
+    var log = { compra: 'Compra', codigo: 'Canjeó código', codigo_fallido: 'Código incorrecto', pantalla_qr: 'Activó pantalla (QR)', pantalla_directo: 'Activó pantalla (directo)', admin_edito: 'Editado por admin', licencia_dada: 'Licencia concedida', licencia_quitada: 'Licencia retirada' };
+    openModal('<h2 style="word-break:break-all">' + esc(p.email) + '</h2><p class="muted small">Alta ' + date(p.created_at) + ' · último acceso a la cuenta ' + date(d.auth && d.auth.last_sign_in_at) + '</p>' +
+      '<div class="card" style="background:rgba(7,11,30,.4)"><div class="row" style="justify-content:space-between"><div><h3 style="margin:0">Licencia</h3>' +
+      (L ? (L.active ? '<span class="pill g">Activa</span> <span class="small muted">desde ' + date(L.created_at) + ' · ' + esc(L.source) + (L.code ? ' · ' + esc(L.code) : '') + '</span>' : '<span class="pill r">Retirada</span> <span class="small muted">' + esc(L.revoked_reason || '') + '</span>') : '<span class="pill">Sin licencia</span>') + '</div>' +
+      (L && L.active ? '<button class="btn sm danger" id="licOff">Quitar licencia</button>' : '<button class="btn sm turq" id="licOn">Dar licencia</button>') + '</div></div>' +
+      '<h3>Datos</h3><form id="fu"><div class="grid2"><div class="f"><label>Tipo</label><select data-k="bill_type"><option value="F"' + (p.bill_type !== 'J' ? ' selected' : '') + '>Particular</option><option value="J"' + (p.bill_type === 'J' ? ' selected' : '') + '>Empresa</option></select></div>' + f('bill_doc', 'NIF / CIF') + '</div>' +
+      f('bill_name', 'Nombre o razón social') + f('bill_address', 'Dirección') + '<div class="grid2">' + f('bill_zip', 'CP') + f('bill_city', 'Población') + f('bill_province', 'Provincia') + f('bill_country', 'País (código de 3 letras)') + '</div>' +
+      f('phone', 'Teléfono', 'tel') + '<div class="f"><label>Notas internas</label><textarea data-k="notes" rows="2">' + esc(p.notes || '') + '</textarea></div>' +
+      '<label class="check"><input type="checkbox" data-k="blocked"' + (p.blocked ? ' checked' : '') + '> Bloqueado (no puede jugar ni comprar)</label>' +
+      '<label class="check"><input type="checkbox" data-k="is_admin"' + (p.is_admin ? ' checked' : '') + '> Administrador</label>' +
+      '<div id="mu"></div><button class="btn">Guardar cambios</button></form>' +
+      '<h3 style="margin-top:22px">Pantallas</h3>' + (d.screens.length ? '<ul class="list">' + d.screens.map(function (s) { return '<li><span><span class="dot' + (s.revoked_at ? ' off' : '') + '"></span>' + esc(s.device || '—') + ' <span class="small muted">· ' + esc(s.via) + ' · ' + date(s.created_at) + ' → ' + date(s.last_seen) + (s.revoked_reason ? ' · ' + esc(s.revoked_reason) : '') + '</span></span></li>'; }).join('') + '</ul><button class="btn ghost sm" id="closeS">Cerrar todas sus pantallas</button>' : '<p class="muted">Ninguna.</p>') +
+      '<h3 style="margin-top:22px">Pedidos</h3>' + (d.orders.length ? '<ul class="list">' + d.orders.map(function (o) { return '<li><span>Nº ' + o.number + ' · ' + money(o.amount_cents) + ' · ' + esc(o.provider) + ' · <b>' + esc(o.status) + '</b> <span class="small muted">' + date(o.created_at) + '</span></span><span>' + (o.invoice_url ? '<a target="_blank" rel="noopener" href="' + esc(o.invoice_url) + '">' + esc(o.invoice_number) + '</a>' : esc(o.invoice_number || '')) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">Ninguno.</p>') +
+      '<details style="margin-top:18px"><summary class="muted" style="cursor:pointer">Actividad (' + d.log.length + ')</summary><ul class="list small">' + d.log.map(function (a) { return '<li><span>' + esc(log[a.kind] || a.kind) + (a.detail ? ' · <span class="muted">' + esc(a.detail) + '</span>' : '') + '</span><span class="muted">' + date(a.created_at) + '</span></li>'; }).join('') + '</ul></details>' +
+      '<div class="danger-zone"><h3 style="color:#ff8794">Eliminar usuario</h3><p class="small muted">Borra la cuenta, su licencia y sus pantallas. Los pedidos y facturas se conservan por obligación fiscal (sin enlace a la cuenta). No se puede deshacer.</p><button class="btn sm danger" id="del">Eliminar usuario…</button></div>');
+
+    $('#fu').onsubmit = async function (e) {
+      e.preventDefault(); var b = this.querySelector('button'), patch = {};
+      $$('[data-k]', this).forEach(function (el) { patch[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value.trim(); });
+      busy(b, true);
+      try { await rpc('admin_update_user', { p_id: id, p: patch }); busy(b, false); note($('#mu'), 'Guardado.', 'okm'); loadUsers(); }
+      catch (err) { busy(b, false); note($('#mu'), err.message); }
+    };
+    var on = $('#licOn'); if (on) on.onclick = async function () { busy(on, true); await rpc('admin_set_license', { p_id: id, p_active: true }); userModal(id); loadUsers(); };
+    var off = $('#licOff'); if (off) off.onclick = async function () { var why = prompt('Motivo para quitar la licencia (se guarda en su historial):', 'reembolso'); if (why == null) return; busy(off, true); await rpc('admin_set_license', { p_id: id, p_active: false, p_reason: why }); userModal(id); loadUsers(); };
+    var cs = $('#closeS'); if (cs) cs.onclick = async function () { busy(cs, true); await rpc('admin_close_screens', { p_id: id }); userModal(id); };
+    $('#del').onclick = function () { deleteModal(id, p.email); };
+  }
+
+  function deleteModal(id, email) {
+    openModal('<h2>⚠️ Eliminar usuario</h2><p>Vas a eliminar <b>' + esc(email) + '</b>. Perderá su cuenta y su licencia. <b>No se puede deshacer.</b></p>' +
+      '<form id="fd"><div class="f"><label>Para confirmar, escribe su email</label><input id="dc" autocomplete="off" placeholder="' + esc(email) + '"></div><div id="md"></div>' +
+      '<div class="row"><button type="button" class="btn ghost" data-x>Cancelar</button><button class="btn danger" id="dgo" disabled>Eliminar definitivamente</button></div></form>', true);
+    $('[data-x]', $('#fd')).onclick = function () { userModal(id); };
+    $('#dc').oninput = function () { $('#dgo').disabled = this.value.trim().toLowerCase() !== email.toLowerCase(); };
+    $('#fd').onsubmit = async function (e) {
+      e.preventDefault(); var b = $('#dgo'); busy(b, true);
+      try { await fn('admin', { action: 'delete_user', id: id, confirm: $('#dc').value }); closeModal(); loadUsers(); }
+      catch (err) { busy(b, false); note($('#md'), err.message); }
+    };
+  }
+
+  // ------------------------------------------------------------ pedidos
+  var ordersFilter = 'todos', ordersSearch = '', ordersPage = 0;
+  async function viewOrders() {
+    $('#view').innerHTML = '<div class="card"><div class="tools"><input id="os" type="search" placeholder="Buscar por email, nº de pedido, factura o nombre" value="' + esc(ordersSearch) + '">' +
+      '<select id="of">' + [['todos', 'Todos'], ['paid', 'Pagados'], ['sin_factura', 'Pagados sin factura'], ['pending', 'Pendientes'], ['cancelled', 'Cancelados'], ['failed', 'Fallidos'], ['refunded', 'Reembolsados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === ordersFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<button class="btn ghost sm" id="expO">Exportar CSV</button></div><div id="ot"></div></div>';
+    var t; $('#os').oninput = function () { clearTimeout(t); t = setTimeout(function () { ordersSearch = $('#os').value; ordersPage = 0; loadOrders(); }, 300); };
+    $('#of').onchange = function () { ordersFilter = this.value; ordersPage = 0; loadOrders(); };
+    $('#expO').onclick = async function () {
+      var r = await rpc('admin_orders', { p_search: ordersSearch, p_status: ordersFilter, p_limit: 500, p_offset: 0 });
+      download('pedidos.csv', csv([['numero', 'fecha', 'email', 'nombre', 'nif', 'importe', 'metodo', 'estado', 'factura', 'referencia']].concat(r.rows.map(function (o) { return [o.number, o.created_at, o.email, o.billing.bill_name, o.billing.bill_doc, (o.amount_cents / 100).toFixed(2).replace('.', ','), o.provider, o.status, o.invoice_number, o.provider_ref]; }))));
+    };
+    await loadOrders();
+  }
+  async function loadOrders() {
+    var r = await rpc('admin_orders', { p_search: ordersSearch, p_status: ordersFilter, p_limit: PAGE, p_offset: ordersPage * PAGE });
+    var st = { paid: '<span class="pill g">pagado</span>', pending: '<span class="pill">pendiente</span>', cancelled: '<span class="pill">cancelado</span>', failed: '<span class="pill r">fallido</span>', refunded: '<span class="pill y">reembolsado</span>' };
+    $('#ot').innerHTML = '<div class="tbl"><table><thead><tr><th>Nº</th><th>Fecha</th><th>Cliente</th><th>Importe</th><th>Pago</th><th>Estado</th><th>Factura</th></tr></thead><tbody>' +
+      (r.rows.length ? r.rows.map(function (o) {
+        var inv = o.invoice_number ? (o.invoice_url ? '<a target="_blank" rel="noopener" href="' + esc(o.invoice_url) + '">' + esc(o.invoice_number) + '</a>' : esc(o.invoice_number))
+          : o.status === 'paid' ? '<span class="pill r" title="' + esc(o.invoice_error || '') + '">sin factura</span> <button class="btn ghost sm" data-inv="' + o.id + '">Reintentar</button>' : '';
+        return '<tr><td class="mono">' + o.number + '</td><td>' + date(o.created_at) + '</td><td><b>' + esc(o.email) + '</b><br><span class="small muted">' + esc(o.billing.bill_name || '') + ' · ' + esc(o.billing.bill_doc || '') + '</span></td><td>' + money(o.amount_cents) + '</td><td>' + esc(o.provider) + '</td><td>' + (st[o.status] || o.status) + '</td><td>' + inv + (o.invoice_error && !o.invoice_number ? '<br><span class="small muted">' + esc(o.invoice_error.slice(0, 120)) + '</span>' : '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="7" class="muted center">Sin pedidos</td></tr>') + '</tbody></table></div>' + pager(r.total, ordersPage, function (p) { ordersPage = p; loadOrders(); });
+    bindPager();
+    $$('[data-inv]').forEach(function (b) {
+      b.onclick = async function () {
+        busy(b, true);
+        try { var r = await fn('admin', { action: 'retry_invoice', id: b.dataset.inv }); if (!r.ok) alert('Facturantia no ha emitido la factura: ' + (r.invoice_error || '')); }
+        catch (err) { alert(err.message); }
+        loadOrders();
+      };
+    });
+  }
+
+  // ------------------------------------------------------------ códigos
+  var codesFilter = 'todos', codesSearch = '', codesPage = 0;
+  async function viewCodes() {
+    $('#view').innerHTML = '<div class="card hl"><h3>🎁 Generar códigos de licencia</h3><p class="small muted">Cada código activa una licencia de por vida sin pagar, una sola vez. Úsalos para regalar o para vender fuera de la web (por ejemplo, en una tienda).</p>' +
+      '<form id="fg" class="row"><div style="width:120px"><label>Cuántos</label><input id="gn" type="number" min="1" max="500" value="10"></div><div style="flex:1;min-width:160px"><label>Lote (para agruparlos)</label><input id="gb" placeholder="Navidad 2026"></div><div style="flex:2;min-width:200px"><label>Nota</label><input id="gnote" placeholder="Para quién o dónde se venden"></div><button class="btn gold" style="align-self:flex-end">Generar</button></form><div id="gout"></div></div>' +
+      '<div class="card"><div class="tools"><input id="cs" type="search" placeholder="Buscar código, lote, nota o email de quien lo usó" value="' + esc(codesSearch) + '">' +
+      '<select id="cf">' + [['todos', 'Todos'], ['libres', 'Sin usar'], ['usados', 'Usados'], ['anulados', 'Anulados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === codesFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<button class="btn ghost sm" id="expC">Exportar CSV</button></div><div id="ct"></div></div>';
+    $('#fg').onsubmit = async function (e) {
+      e.preventDefault(); var b = this.querySelector('button'); busy(b, true);
+      try {
+        var codes = await rpc('admin_create_codes', { p_count: +$('#gn').value, p_batch: $('#gb').value, p_note: $('#gnote').value });
+        busy(b, false);
+        $('#gout').innerHTML = '<div class="msg okm">' + codes.length + ' códigos creados.</div><textarea class="codes-out" readonly>' + codes.join('\n') + '</textarea><div class="row" style="margin-top:10px"><button class="btn sm turq" id="cpy">Copiar</button><button class="btn ghost sm" id="dl">Descargar CSV</button></div>';
+        $('#cpy').onclick = function () { navigator.clipboard.writeText(codes.join('\n')); this.textContent = '¡Copiados!'; };
+        var batch = $('#gb').value;
+        $('#dl').onclick = function () { download('codigos-' + (batch || 'lote').replace(/\W+/g, '-') + '.csv', csv([['codigo', 'lote']].concat(codes.map(function (c) { return [c, batch]; })))); };
+        loadCodes();
+      } catch (err) { busy(b, false); note($('#gout'), err.message); }
+    };
+    var t; $('#cs').oninput = function () { clearTimeout(t); t = setTimeout(function () { codesSearch = $('#cs').value; codesPage = 0; loadCodes(); }, 300); };
+    $('#cf').onchange = function () { codesFilter = this.value; codesPage = 0; loadCodes(); };
+    $('#expC').onclick = async function () {
+      var r = await rpc('admin_codes', { p_search: codesSearch, p_filter: codesFilter, p_limit: 1000, p_offset: 0 });
+      download('codigos.csv', csv([['codigo', 'lote', 'nota', 'creado', 'usado_por', 'usado_el', 'anulado']].concat(r.rows.map(function (c) { return [c.code, c.batch, c.note, c.created_at, c.redeemed_email, c.redeemed_at, c.revoked ? 'sí' : '']; }))));
+    };
+    await loadCodes();
+  }
+  async function loadCodes() {
+    var r = await rpc('admin_codes', { p_search: codesSearch, p_filter: codesFilter, p_limit: PAGE, p_offset: codesPage * PAGE });
+    $('#ct').innerHTML = '<div class="tbl"><table><thead><tr><th>Código</th><th>Lote</th><th>Nota</th><th>Creado</th><th>Estado</th><th></th></tr></thead><tbody>' +
+      (r.rows.length ? r.rows.map(function (c) {
+        var st = c.revoked ? '<span class="pill r">anulado</span>' : c.redeemed_at ? '<span class="pill b">usado</span> <span class="small">' + esc(c.redeemed_email || '') + ' · ' + date(c.redeemed_at, true) + '</span>' : '<span class="pill g">libre</span>';
+        return '<tr><td class="mono"><b>' + esc(c.code) + '</b></td><td>' + esc(c.batch || '') + '</td><td class="small">' + esc(c.note || '') + '</td><td>' + date(c.created_at, true) + '</td><td>' + st + '</td><td>' + (!c.revoked && !c.redeemed_at ? '<button class="btn ghost sm" data-rv="' + esc(c.code) + '">Anular</button>' : '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="muted center">Sin códigos</td></tr>') + '</tbody></table></div>' + pager(r.total, codesPage, function (p) { codesPage = p; loadCodes(); });
+    bindPager();
+    $$('[data-rv]').forEach(function (b) { b.onclick = async function () { if (!confirm('¿Anular el código ' + b.dataset.rv + '? Ya no se podrá canjear.')) return; await rpc('admin_revoke_code', { p_code: b.dataset.rv }); loadCodes(); }; });
+  }
+
+  // ------------------------------------------------------------ ajustes
+  async function viewSettings() {
+    var s = await rpc('admin_settings'), P = s.price || {}, S = s.shop || {}, A = s.alerts || {};
+    $('#view').innerHTML =
+      '<div class="card"><h3>💶 Precio</h3><form id="fpr"><div class="grid2"><div class="f"><label>Precio normal (€, IVA incluido)</label><input id="pr" type="number" step="0.01" min="0.5" value="' + P.regular + '"></div>' +
+      '<div class="f"><label>Precio de oferta (€)</label><input id="po" type="number" step="0.01" min="0.5" value="' + P.offer + '"></div></div>' +
+      '<label class="check"><input type="checkbox" id="pa"' + (P.offerActive ? ' checked' : '') + '> Oferta activa (se muestra el precio normal tachado y se cobra el de oferta)</label>' +
+      '<div class="grid2"><div class="f"><label>Texto de la oferta</label><input id="pl" value="' + esc(P.offerLabel || '') + '"></div><div class="f"><label>IVA (%)</label><input id="pv" type="number" min="0" max="30" value="' + (P.vatRate == null ? 21 : P.vatRate) + '"></div></div>' +
+      '<div id="mpr"></div><button class="btn">Guardar precio</button></form></div>' +
+      '<div class="card"><h3>🛒 Tienda</h3><form id="fsh"><label class="check"><input type="checkbox" id="so"' + (S.open ? ' checked' : '') + '> Tienda abierta (si está cerrada, la web dice «¡Ya casi está!» y solo se pueden canjear códigos)</label>' +
+      '<label class="check"><input type="checkbox" id="ss"' + (S.stripe !== false ? ' checked' : '') + '> Pago con tarjeta / Google Pay (Stripe)</label>' +
+      '<label class="check"><input type="checkbox" id="sp"' + (S.paypal !== false ? ' checked' : '') + '> Pago con PayPal</label>' +
+      '<div class="f"><label>Nombre del producto (aparece en el pago y en la factura)</label><input id="sn" value="' + esc(S.productName || '') + '"></div><div id="msh"></div><button class="btn">Guardar tienda</button></form></div>' +
+      '<div class="card"><h3>🔔 Avisos</h3><form id="fal"><div class="grid2"><div class="f"><label>Email para avisos de límites</label><input id="ae" type="email" value="' + esc(A.email || '') + '"></div>' +
+      '<div class="f"><label>Pantallas al mes a partir de las que marcar una cuenta</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
+      '<div class="row"><button class="btn">Guardar avisos</button><button type="button" class="btn ghost sm" id="testMail">Enviarme un correo de prueba</button></div></form></div>';
+    $('#fpr').onsubmit = save('price', function () { return { regular: +$('#pr').value, offer: +$('#po').value, offerActive: $('#pa').checked, offerLabel: $('#pl').value.trim(), currency: 'EUR', vatIncluded: true, vatRate: +$('#pv').value }; }, '#mpr');
+    $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
+    $('#fal').onsubmit = save('alerts', function () { return { email: $('#ae').value.trim() || 'info@homerlin.com', maxDevices30d: +$('#am').value || 4 }; }, '#mal');
+    $('#testMail').onclick = async function () { var b = this; busy(b, true); try { var r = await fn('admin', { action: 'test_email' }); note($('#mal'), r.ok ? 'Correo enviado a tu email.' : 'No se ha podido enviar: revisa RESEND_API_KEY y el dominio en Resend.', r.ok ? 'okm' : 'err'); } catch (e) { note($('#mal'), e.message); } busy(b, false); };
+  }
+  function save(key, read, out) {
+    return async function (e) {
+      e.preventDefault(); var b = this.querySelector('button'); busy(b, true);
+      try { await rpc('admin_save_settings', { p_key: key, p_value: read() }); note($(out), 'Guardado. La web ya lo muestra.', 'okm'); }
+      catch (err) { note($(out), err.message === 'precio_no_valido' ? 'Revisa los precios.' : err.message); }
+      busy(b, false);
+    };
+  }
+
+  start();
+})();

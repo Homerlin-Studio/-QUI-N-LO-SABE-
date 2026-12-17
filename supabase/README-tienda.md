@@ -1,0 +1,78 @@
+# Puesta en marcha de la tienda (tvshow.es)
+
+Todo es gratis hasta que crezca: GitHub Pages (web), Supabase plan Free (base de datos, cuentas y funciones),
+Resend plan Free (correos). Stripe y PayPal solo cobran comisión por venta. **Ninguna clave secreta se pega en el chat
+ni en el código**: unas van a GitHub (para desplegar) y otras a Supabase (para cobrar y facturar).
+
+## 1. Supabase
+1. Crea el proyecto en supabase.com (región **Frankfurt / eu-central-1**, por el RGPD). Apunta la contraseña de la base de datos.
+2. *Authentication → Sign In / Providers → Email*: activado, «Confirm email» activado. *Authentication → URL Configuration*:
+   Site URL `https://www.tvshow.es` (mientras tanto, `https://homerlin-studio.github.io/quien/`).
+3. *Authentication → Emails → Templates*: en **Magic Link** y en **Confirm signup** pon el asunto
+   «Tu código para entrar en ¿Quién lo sabe?» y pega el contenido de `supabase/templates/codigo-acceso.html`
+   (lleva `{{ .Token }}`, el código de 6 cifras).
+4. *Authentication → Emails → SMTP Settings*: activa SMTP propio con Resend (ver punto 4). Sin esto, Supabase solo
+   envía 2 correos por hora y nadie podría registrarse.
+5. *Project Settings → API Keys*: copia la **Project URL** y la clave **publishable** (o «anon»). Son públicas:
+   van en `config.js` (`supabaseUrl`, `supabaseKey`).
+
+## 2. Secretos en GitHub (para desplegar)
+Repositorio → *Settings → Secrets and variables → Actions → New repository secret*:
+
+| Nombre | Qué es |
+|---|---|
+| `SUPABASE_ACCESS_TOKEN` | supabase.com → Account → Access Tokens → Generate |
+| `SUPABASE_PROJECT_REF` | lo que va antes de `.supabase.co` en la Project URL |
+| `SUPABASE_DB_PASSWORD` | la contraseña de la base de datos |
+| `CRON_SECRET` | un texto largo inventado |
+
+Y en *Settings → General → Default branch* pon **gh-pages** (así funciona la revisión diaria automática).
+Después, *Actions → Servidor (Supabase) → Run workflow*. Crea las tablas, sube las funciones y crea la cuenta
+`info@homerlin.com` con la contraseña temporal.
+
+## 3. Secretos en Supabase (para cobrar, facturar y enviar correos)
+Supabase → *Edge Functions → Secrets → Add new secret*:
+
+| Nombre | Valor |
+|---|---|
+| `SITE_URL` | `https://www.tvshow.es` (o la URL provisional de GitHub Pages) |
+| `STRIPE_SECRET_KEY` | Stripe → Developers → API keys → Secret key (`sk_live_…`) |
+| `STRIPE_WEBHOOK_SECRET` | ver punto 5 (`whsec_…`) |
+| `PAYPAL_CLIENT_ID` / `PAYPAL_SECRET` | developer.paypal.com → Apps & Credentials → **Live** → tu app |
+| `PAYPAL_MODE` | `live` (o `sandbox` para pruebas) |
+| `FACTURANTIA_EMAIL` | el email de tu usuario de Facturantia |
+| `FACTURANTIA_TOKEN` | Facturantia → Cuenta → Permitir conexión vía API |
+| `FACTURANTIA_EMPRESA` | el nombre exacto de la empresa en Facturantia |
+| `FACTURANTIA_USER_ID` | tu id de usuario (el `auid` del enlace al PDF), para el enlace de descarga |
+| `FACTURANTIA_SERIE` | opcional, serie de facturas (por defecto `TVS2026/`) |
+| `RESEND_API_KEY` | resend.com → API Keys |
+| `MAIL_FROM` | `¿Quién lo sabe? <hola@tvshow.es>` |
+
+## 4. Resend (correos)
+Añade el dominio `tvshow.es` en Resend y crea en tu DNS los registros que te indique. En Supabase → SMTP Settings:
+host `smtp.resend.com`, puerto `465`, usuario `resend`, contraseña = tu `RESEND_API_KEY`, remitente `hola@tvshow.es`.
+
+## 5. Stripe
+*Developers → Webhooks → Add destination*: URL `https://<REF>.supabase.co/functions/v1/stripe-webhook`, eventos
+`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+`checkout.session.expired` y `charge.refunded`. Copia el «Signing secret» en `STRIPE_WEBHOOK_SECRET`.
+Los métodos de pago (tarjeta, Google Pay, Apple Pay, Link…) se activan o desactivan en *Settings → Payment methods*.
+
+## 6. Abrir la tienda
+Entra en `/admin.html` con `info@homerlin.com` y la contraseña temporal (te pedirá cambiarla). En *Ajustes* revisa
+el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compruebas Resend.
+
+## Cómo funciona
+- **Cuenta**: email + código de 6 cifras (sin contraseña, sin SMS). La sesión queda guardada en el móvil.
+- **Tele**: `tvshow.es/tv` muestra un QR; el dueño lo escanea con su móvil y pulsa «Autorizar». Una sola pantalla
+  activa por licencia: al abrir otra, la anterior se bloquea (lo comprueba cada 4 minutos y al volver a la pestaña).
+- **Concursantes**: entran con el QR de la sala, sin cuenta (igual que antes).
+- **Pago**: Stripe Checkout o PayPal → licencia activa → factura en Facturantia (Verifactu) → correo de confirmación.
+  Si Facturantia falla, el pedido queda «sin factura» en el panel con un botón para reintentar.
+- **Códigos**: `TVS-XXXX-XXXX-XXXX`, de un solo uso, se crean por lotes en el panel.
+- **Avisos**: cada día GitHub Actions llama a `cron-check`, que mantiene despierto el proyecto (Supabase Free se pausa
+  tras 7 días sin uso) y escribe a info@homerlin.com si la base de datos, los usuarios activos o los correos pasan del 80 %.
+
+## Probar en local
+`supabase start`, `supabase functions serve --no-verify-jwt --env-file …` y pon la URL local y la clave
+publishable en `config.js`. Los correos se ven en Mailpit (http://127.0.0.1:54324).
