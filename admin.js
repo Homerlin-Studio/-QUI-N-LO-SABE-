@@ -261,14 +261,16 @@
   }
   async function loadInvoices() {
     var r = await rpc('admin_invoices', { p_search: invSearch, p_status: invFilter, p_limit: PAGE, p_offset: invPage * PAGE });
-    $('#it').innerHTML = '<div class="tbl"><table><thead><tr><th>Identificador</th><th>Número</th><th>Pedido</th><th>Cliente</th><th>Base</th><th>IVA</th><th>Total</th><th>Estado</th><th></th></tr></thead><tbody>' +
+    $('#it').innerHTML = '<div class="tbl"><table><thead><tr><th>Identificador</th><th>Número</th><th>Pedido</th><th>Cliente</th><th>Tratamiento</th><th>Base</th><th>IVA</th><th>Total</th><th>Estado</th><th></th></tr></thead><tbody>' +
       (r.rows.length ? r.rows.map(function (i) {
-        var act = i.status === 'error' || i.status === 'pendiente' ? '<button class="btn ghost sm" data-iretry="' + i.order_id + '">Reintentar</button>'
+        var act = (i.status === 'error' || i.status === 'pendiente') && i.kind === 'rectificativa' ? '<button class="btn ghost sm" data-rretry="' + i.id + '">Reintentar</button>'
+          : i.status === 'error' || i.status === 'pendiente' ? '<button class="btn ghost sm" data-iretry="' + i.order_id + '">Reintentar</button>'
           : i.status === 'incierta' ? '<button class="btn ghost sm" data-iresolve="' + i.id + '" data-ext="' + esc(i.external_id) + '">Resolver</button>' : '';
-        return '<tr><td class="mono">' + esc(i.external_id) + (i.kind === 'rectificativa' ? ' <span class="pill y">rect.</span>' : '') + '</td><td>' + (i.number ? (i.pdf_ref ? '<a target="_blank" rel="noopener" href="' + esc(i.pdf_ref) + '">' + esc(i.number) + '</a>' : esc(i.number)) : '—') + '</td>' +
-          '<td class="mono">' + i.order_number + '</td><td>' + esc(i.email) + '<br><span class="small muted">' + esc(i.billing.bill_name || '') + '</span></td><td>' + money(i.base_cents) + '</td><td>' + money(i.tax_cents) + '</td><td><b>' + money(i.total_cents) + '</b></td>' +
+        if (i.status === 'emitida') act = (i.pdf_ref ? '<button class="btn ghost sm" data-ipdf="' + i.id + '">PDF</button> ' : '') + (i.kind === 'ordinaria' ? '<button class="btn ghost sm" data-irect="' + i.id + '" data-ext="' + esc(i.external_id) + '" data-num="' + esc(i.number || '') + '" data-tot="' + i.total_cents + '">Rectificar</button>' : '');
+        return '<tr><td class="mono">' + esc(i.external_id) + (i.kind === 'rectificativa' ? ' <span class="pill y">rect.</span>' : '') + '</td><td>' + (i.number ? esc(i.number) : '—') + '</td>' +
+          '<td class="mono">' + i.order_number + '</td><td>' + esc(i.email) + '<br><span class="small muted">' + esc(i.billing.bill_name || '') + '</span></td><td class="small">' + treat(i) + '</td><td>' + money(i.base_cents) + '</td><td>' + money(i.tax_cents) + '</td><td><b>' + money(i.total_cents) + '</b></td>' +
           '<td>' + (INV_ST[i.status] || i.status) + ' <button class="link small" data-iatt="' + i.id + '">' + i.attempts + ' intento(s)</button>' + (i.last_error ? '<br><span class="small muted">' + esc(i.last_error.slice(0, 140)) + '</span>' : '') + '</td><td>' + act + '</td></tr>';
-      }).join('') : '<tr><td colspan="9" class="muted center">Sin facturas</td></tr>') + '</tbody></table></div>' + pager(r.total, invPage, function (p) { invPage = p; loadInvoices(); });
+      }).join('') : '<tr><td colspan="10" class="muted center">Sin facturas</td></tr>') + '</tbody></table></div>' + pager(r.total, invPage, function (p) { invPage = p; loadInvoices(); });
     bindPager();
     $$('[data-iretry]').forEach(function (b) { b.onclick = async function () { busy(b, true); try { var x = await fn('admin', { action: 'retry_invoice', id: b.dataset.iretry }); if (!x.ok) alert('No emitida: ' + (x.error || x.skipped || x.status)); } catch (e) { alert(e.message); } loadInvoices(); }; });
     $$('[data-iatt]').forEach(function (b) { b.onclick = async function () {
@@ -276,6 +278,52 @@
       openModal('<h2>Intentos de emisión</h2>' + (a.length ? '<ul class="list small">' + a.map(function (x) { return '<li><span>' + (INV_ST[x.outcome] || esc(x.outcome)) + ' ' + esc(x.message || '') + '</span><span class="muted">' + date(x.at) + (x.http_status ? ' · HTTP ' + x.http_status : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">Aún ninguno.</p>'));
     }; });
     $$('[data-iresolve]').forEach(function (b) { b.onclick = function () { resolveModal(b.dataset.iresolve, b.dataset.ext); }; });
+    $$('[data-rretry]').forEach(function (b) { b.onclick = async function () { busy(b, true); try { var x = await fn('admin', { action: 'emit_rect', id: b.dataset.rretry }); if (!x.ok) alert('No emitida: ' + (x.error || x.skipped || x.status)); } catch (e) { alert(e.message); } loadInvoices(); }; });
+    $$('[data-ipdf]').forEach(function (b) { b.onclick = function () { downloadPdf(b, b.dataset.ipdf); }; });
+    $$('[data-irect]').forEach(function (b) { b.onclick = function () { rectModal(b.dataset.irect, b.dataset.ext, b.dataset.num, +b.dataset.tot); }; });
+  }
+  var TREAT = { nacional: 'España', ue_b2b: 'UE empresa (ROI)', ue_oss: 'UE particular (OSS)', fuera_ue: 'Fuera de la UE' };
+  function treat(i) {
+    if (!i.tax_treatment || (i.status === 'pendiente' && !i.number)) return '<span class="muted">por decidir</span>';
+    var t = esc(TREAT[i.tax_treatment] || i.tax_treatment);
+    if (i.tax_treatment === 'ue_oss' && i.dest_country) t += '<br><span class="muted">' + esc(i.dest_country) + ' ' + (i.dest_vat_rate || 0) + ' %: ' + money(i.dest_tax_cents || 0) + '</span>';
+    if (i.tax_treatment === 'ue_b2b') t += '<br><span class="muted">VIES ' + (i.vies_valid ? 'válido' : 'sin validar') + '</span>';
+    return t;
+  }
+  async function downloadPdf(b, id) {
+    busy(b, true);
+    try {
+      var s = await sb.auth.getSession();
+      var r = await fetch(C.supabaseUrl.replace(/\/$/, '') + '/functions/v1/factura', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey, Authorization: 'Bearer ' + s.data.session.access_token }, body: JSON.stringify({ id: id }) });
+      if (!r.ok) throw new Error('Facturantia no ha devuelto el PDF. Prueba más tarde o descárgalo desde Facturantia.');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'factura.pdf'; a.click();
+    } catch (e) { alert(e.message); }
+    busy(b, false);
+  }
+  var MOTIVOS = [['01', 'Número de la factura'], ['02', 'Serie de la factura'], ['03', 'Fecha de expedición'], ['04', 'Nombre o razón social del emisor'], ['05', 'Nombre o razón social del receptor'], ['06', 'Identificación fiscal del emisor'], ['07', 'Identificación fiscal del receptor'], ['08', 'Domicilio del emisor'], ['09', 'Domicilio del receptor'], ['10', 'Detalle de la operación'], ['11', 'Porcentaje impositivo'], ['12', 'Cuota tributaria'], ['13', 'Fecha o periodo'], ['14', 'Clase de factura'], ['15', 'Literales legales'], ['16', 'Base imponible (devolución o descuento)'], ['80', 'Cálculo de cuotas repercutidas'], ['81', 'Cálculo de cuotas retenidas'], ['82', 'Base modificada por devolución de envases'], ['83', 'Base modificada por descuentos y bonificaciones'], ['84', 'Base modificada por resolución firme'], ['85', 'Base modificada por cuotas no satisfechas (concurso)']];
+  function rectModal(id, ext, num, total) {
+    openModal('<h2>Rectificar factura ' + esc(num || ext) + '</h2><p class="small muted">Se emite una factura rectificativa por diferencias (importe negativo) en la serie rectificativa, enlazada a la original. Úsala para devoluciones. La licencia no se toca: si hay que quitarla, hazlo desde el usuario.</p>' +
+      '<form id="frect"><div class="f"><label>Importe a devolver (€, IVA incluido). Máximo ' + money(total) + '</label><input id="ra" type="number" step="0.01" min="0.01" max="' + (total / 100) + '" value="' + (total / 100).toFixed(2) + '"></div>' +
+      '<div class="f"><label>Motivo</label><select id="rm">' + MOTIVOS.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === '16' ? ' selected' : '') + '>' + m[0] + ' · ' + esc(m[1]) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="f"><label>Descripción (aparece en la factura)</label><input id="rr" maxlength="200" value="Devolución del importe de la licencia"></div><div id="mrect"></div>' +
+      '<button class="btn gold">Emitir rectificativa</button></form>', true);
+    var key = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
+    $('#frect').onsubmit = async function (e) {
+      e.preventDefault(); var b = this.querySelector('button');
+      var cents = Math.round(+$('#ra').value * 100);
+      if (!(cents > 0 && cents <= total)) return note($('#mrect'), 'El importe debe estar entre 0,01 € y ' + money(total) + '.');
+      if (!confirm('Se emitirá en Facturantia una rectificativa de -' + money(cents) + '. No se puede deshacer. ¿Seguro?')) return;
+      busy(b, true);
+      try {
+        var rid = await rpc('admin_create_rectificativa', { p_original: id, p_amount_cents: cents, p_motivo: $('#rm').value, p_reason: $('#rr').value.trim(), p_key: key });
+        var x = await fn('admin', { action: 'emit_rect', id: rid });
+        closeModal(); if (!x.ok) alert('Rectificativa creada pero no emitida: ' + (x.error || x.skipped || x.status) + '. Puedes reintentarla desde la lista.');
+        loadInvoices();
+      } catch (err) {
+        busy(b, false);
+        note($('#mrect'), { supera_importe_original: 'Entre todas las rectificativas no se puede devolver más que la factura original.', falta_serie_rectificativa: 'Falta la serie rectificativa en Ajustes → Facturación.', original_no_emitida: 'La factura original no está emitida.', importe_no_valido: 'Importe no válido.' }[err.message] || err.message);
+      }
+    };
   }
   function resolveModal(id, ext) {
     openModal('<h2>Resolver factura incierta</h2><p>Facturantia no respondió al emitir <b class="mono">' + esc(ext) + '</b>, así que puede que la factura exista. Búscala en Facturantia por ese identificador externo.</p>' +
@@ -340,17 +388,25 @@
       '<div class="card"><h3>📄 Facturación (Facturantia)</h3><form id="fin">' +
       '<label class="check"><input type="checkbox" id="ie"' + (I.enabled ? ' checked' : '') + '> Emisión activada</label>' +
       '<label class="check"><input type="checkbox" id="ia"' + (I.admin_only !== false ? ' checked' : '') + '> Solo para compras de administradores (modo de prueba). Las demás quedan pendientes y se pueden emitir a mano.</label>' +
-      '<div class="grid2"><div class="f"><label>Prefijo del identificador externo</label><input id="ip" maxlength="3" value="' + esc(I.prefix || 'Q') + '"></div><div class="f"><label>AUID (enlace al PDF)</label><input id="iu" value="' + esc(I.auid || '') + '"></div>' +
+      '<div class="grid2"><div class="f"><label>Prefijo del identificador externo</label><input id="ip" maxlength="3" value="' + esc(I.prefix || 'TV') + '"></div><div class="f"><label>AUID (enlace al PDF)</label><input id="iu" value="' + esc(I.auid || '') + '"></div>' +
       '<div class="f"><label>Serie ordinaria</label><input id="isr" value="' + esc(I.serie || '') + '"></div><div class="f"><label>Serie rectificativa</label><input id="isrr" value="' + esc(I.serie_rect || '') + '"></div></div>' +
       '<label class="check"><input type="checkbox" id="iroi"' + (I.roi ? ' checked' : '') + '> Alta en el ROI (operadores intracomunitarios)</label>' +
       '<label class="check"><input type="checkbox" id="ioss"' + (I.oss ? ' checked' : '') + '> Alta en el OSS (ventanilla única)</label>' +
-      '<p class="small muted">Por ahora solo se emiten facturas de ventas en España. Las ventas a otros países quedan pendientes hasta configurar su tratamiento fiscal. Los prefijos V, S y H están reservados para tus otras apps.</p><div id="min"></div><button class="btn">Guardar facturación</button></form></div>' +
+      '<p class="small muted">España (con Canarias, Ceuta y Melilla): IVA indicado en Precio. Empresas de la UE con NIF-IVA válido en VIES y alta en el ROI: inversión del sujeto pasivo (IVA 0 %). Particulares de la UE con alta en el OSS: no sujeta en España; se guarda el IVA del país de destino para declararlo en el OSS. Fuera de la UE: no sujeta. Los prefijos V, S y H están reservados para tus otras apps.</p><div id="min"></div><button class="btn">Guardar facturación</button></form></div>' +
+      '<div class="card"><h3>🇪🇺 IVA de los países de la UE (OSS)</h3><form id="foss"><p class="small muted">Tipo general de cada país, en %. Revísalos cuando cambien.</p><div class="grid4">' +
+      Object.keys(s.oss_rates || {}).sort().map(function (k) { return '<div class="f"><label>' + esc(k) + '</label><input data-oss="' + esc(k) + '" type="number" step="0.1" min="0" max="40" value="' + s.oss_rates[k] + '"></div>'; }).join('') +
+      '</div><div id="moss"></div><button class="btn">Guardar tipos</button></form></div>' +
+      '<div class="card"><h3>⚖️ Textos legales de las facturas</h3><form id="ftx">' +
+      [['ue_b2b', 'Empresa de la UE (inversión del sujeto pasivo)'], ['ue_oss', 'Particular de la UE (OSS)'], ['fuera_ue', 'Fuera de la UE']].map(function (k) { return '<div class="f"><label>' + k[1] + '</label><textarea data-tx="' + k[0] + '" rows="2">' + esc((s.tax_texts || {})[k[0]] || '') + '</textarea></div>'; }).join('') +
+      '<div id="mtx"></div><button class="btn">Guardar textos</button></form></div>' +
       '<div class="card"><h3>🔔 Avisos</h3><form id="fal"><div class="grid2"><div class="f"><label>Email para avisos de límites</label><input id="ae" type="email" value="' + esc(A.email || '') + '"></div>' +
       '<div class="f"><label>Pantallas al mes a partir de las que marcar una cuenta</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
       '<div class="row"><button class="btn">Guardar avisos</button><button type="button" class="btn ghost sm" id="testMail">Enviarme un correo de prueba</button></div></form></div>';
     $('#fpr').onsubmit = save('price', function () { return { regular: +$('#pr').value, offer: +$('#po').value, offerActive: $('#pa').checked, offerLabel: $('#pl').value.trim(), currency: 'EUR', vatIncluded: true, vatRate: +$('#pv').value }; }, '#mpr');
     $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
     $('#fin').onsubmit = save('invoicing', function () { return { enabled: $('#ie').checked, admin_only: $('#ia').checked, prefix: $('#ip').value.trim().toUpperCase(), auid: $('#iu').value.trim(), serie: $('#isr').value.trim(), serie_rect: $('#isrr').value.trim(), roi: $('#iroi').checked, oss: $('#ioss').checked }; }, '#min');
+    $('#foss').onsubmit = save('oss_rates', function () { var o = {}; $$('[data-oss]').forEach(function (i) { o[i.dataset.oss] = +i.value; }); return o; }, '#moss');
+    $('#ftx').onsubmit = save('tax_texts', function () { var o = {}; $$('[data-tx]').forEach(function (i) { o[i.dataset.tx] = i.value.trim(); }); return o; }, '#mtx');
     $('#fal').onsubmit = save('alerts', function () { return { email: $('#ae').value.trim() || 'info@homerlin.com', maxDevices30d: +$('#am').value || 4 }; }, '#mal');
     $('#testMail').onclick = async function () { var b = this; busy(b, true); try { var r = await fn('admin', { action: 'test_email' }); note($('#mal'), r.ok ? 'Correo enviado a tu email.' : 'No se ha podido enviar: revisa RESEND_API_KEY y el dominio en Resend.', r.ok ? 'okm' : 'err'); } catch (e) { note($('#mal'), e.message); } busy(b, false); };
   }

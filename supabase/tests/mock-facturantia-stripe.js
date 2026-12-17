@@ -5,8 +5,11 @@ http.createServer((q,r)=>{let b='';q.on('data',c=>b+=c);q.on('end',()=>{
  if(u.pathname==='/calls'){r.end(JSON.stringify(calls));return;}
  if(u.pathname==='/stripe-set'){const s=JSON.parse(b);sessions[s.id]=s;r.end('ok');return;}
  if(u.pathname.startsWith('/v1/checkout/sessions/')){const s=sessions[u.pathname.split('/').pop()];r.writeHead(s?200:404,{'content-type':'application/json'});r.end(JSON.stringify(s||{error:{}}));return;}
+ if(u.pathname==='/vies'){const d=JSON.parse(b||'{}');calls.push({vies:d});if(d.vatNumber==='CAIDO'){r.writeHead(503);r.end('down');return;}r.writeHead(200,{'content-type':'application/json'});r.end(JSON.stringify({valid:/^1/.test(d.vatNumber),name:'Empresa Test'}));return;}
+ if(u.pathname==='/pdf'){r.writeHead(302,{location:'/pdf2','set-cookie':'PHPSESSID=s3cr3t; path=/'});r.end();return;}
+ if(u.pathname==='/pdf2'){if(!/PHPSESSID=s3cr3t/.test(q.headers.cookie||'')){r.writeHead(200,{'content-type':'text/html'});r.end('login');return;}r.writeHead(200,{'content-type':'application/pdf'});r.end('%PDF-1.4 simulado');return;}
  if(u.pathname==='/fact'){
-  const ext=(b.match(/<external_id>([^<]*)</)||[])[1];calls.push({ext,serie:(b.match(/<serie_factura>([^<]*)</)||[])[1],h:q.headers['x-empresa-ejercicio'],base:(b.match(/<total_importe_bruto>([^<]*)</)||[])[1],total:(b.match(/<total_a_pagar>([^<]*)</)||[])[1]});
+  const ext=(b.match(/<external_id>([^<]*)</)||[])[1];calls.push({ext,serie:(b.match(/<serie_factura>([^<]*)</)||[])[1],h:q.headers['x-empresa-ejercicio'],base:(b.match(/<total_importe_bruto>([^<]*)</)||[])[1],total:(b.match(/<total_a_pagar>([^<]*)</)||[])[1],xml:b});
   if(mode==='timeout'){setTimeout(()=>{try{r.end('{}')}catch(e){}},8000);return;}
   if(mode==='500'){r.writeHead(500);r.end('boom');return;}
   r.writeHead(200,{'content-type':'application/json'});

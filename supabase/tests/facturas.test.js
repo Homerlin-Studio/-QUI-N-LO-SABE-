@@ -21,7 +21,7 @@ function newOrder(user, billing = BILL) {
 (async () => {
   sql(`insert into auth.users (id,email,aud,role) values ('aaaaaaaa-0000-0000-0000-000000000001','ana@example.com','authenticated','authenticated'),('aaaaaaaa-0000-0000-0000-000000000002','luis@example.com','authenticated','authenticated') on conflict do nothing`);
   const U = 'aaaaaaaa-0000-0000-0000-000000000001', U2 = 'aaaaaaaa-0000-0000-0000-000000000002';
-  sql(`update settings set value='{"enabled":true,"admin_only":false,"prefix":"Q","serie":"T2026/","serie_rect":"R2026/","auid":"111","roi":true,"oss":true}' where key='invoicing'`);
+  sql(`update settings set value='{"enabled":true,"admin_only":false,"prefix":"TV","serie":"T2026/","serie_rect":"R2026/","auid":"111","roi":true,"oss":true}' where key='invoicing'`);
 
   // 1. Fallo de Facturantia: la licencia se entrega igual
   await mode('error'); sql(`delete from licenses`);
@@ -34,13 +34,13 @@ function newOrder(user, billing = BILL) {
   await mode('ok');
   let r = await (await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } })).json();
   t('Reconciliación emite la factura que falló', sql(`select status from invoices where order_id='${o.id}'`) === 'emitida', JSON.stringify(r.reconcile));
-  t('…con el identificador Q-<pedido> y la serie configurada', (await calls()).every((c) => c.ext.startsWith('Q-') && c.serie === 'T2026/'));
+  t('…con el identificador TV-<pedido> y la serie configurada', (await calls()).every((c) => c.ext.startsWith('TV-') && c.serie === 'T2026/'));
 
   // 3. Webhook repetido y simultáneo: una sola factura, un solo envío a Facturantia, un solo correo
   await mode('ok'); o = newOrder(U);
   await Promise.all([hook(o.sess), hook(o.sess), hook(o.sess)]);
   await hook(o.sess);
-  const cs = (await calls()).filter((c) => c.ext === 'Q-' + sql(`select number from orders where id='${o.id}'`));
+  const cs = (await calls()).filter((c) => c.ext === 'TV-' + sql(`select number from orders where id='${o.id}'`));
   t('Webhooks repetidos y simultáneos: una sola llamada a Facturantia', cs.length === 1, cs.length + ' llamadas');
   t('…una sola factura', sql(`select count(*) from invoices where order_id='${o.id}'`) === '1');
   t('…un solo correo de compra', sql(`select count(*) from email_log where kind='compra'`) === '2');
@@ -89,14 +89,85 @@ function newOrder(user, billing = BILL) {
   t('Modo solo administradores: la compra de un cliente no se factura sola', sql(`select count(*) from invoices where order_id='${o.id}'`) === '0');
   sql(`update settings set value=value||'{"admin_only":false}' where key='invoicing'`);
 
-  // 11. Venta fuera de España: queda pendiente (tratamiento fiscal aún no activado)
-  o = newOrder(U, BILL.replace('"ESP"', '"FRA"')); await hook(o.sess);
-  t('Venta a Francia queda pendiente, sin emitir', sql(`select status from invoices where order_id='${o.id}'`) === 'pendiente');
+  // 11. Ventas fuera de España: tratamiento fiscal según país, tipo de cliente, VIES, ROI y OSS
+  const BILLX = (country, extra = {}) => JSON.stringify({ ...JSON.parse(BILL), bill_country: country, bill_doc_type: 'otro', bill_doc: 'X1234567', bill_province: 'Région', bill_zip: '75001', ...extra });
+  const last = async () => (await calls()).filter((c) => c.xml).pop() || {};
+  const inv = (id, f) => sql(`select ${f} from invoices where order_id='${id}'`);
+  // 11a. Particular en Francia con OSS
+  await mode('ok'); o = newOrder(U, BILLX('FRA')); await hook(o.sess);
+  let x = (await last()).xml || '';
+  t('Particular en Francia: OSS, sin IVA español', inv(o.id, "status||'|'||tax_treatment||'|'||base_cents||'+'||tax_cents") === 'emitida|ue_oss|1995+0');
+  t('…con el IVA francés guardado aparte (20 %: 1663 + 332)', inv(o.id, "dest_country||'|'||dest_vat_rate||'|'||dest_base_cents||'+'||dest_tax_cents") === 'FRA|20|1663+332');
+  t('…XML: clave 17, N2, sin impuestos repercutidos, justificación y residencia U', /<clave_regimen>17<\/clave_regimen><tipo>N2<\/tipo><justificacion>.+<\/justificacion>/.test(x) && !x.includes('<impuestos_repercutidos>') && x.includes('<tipo_residencia>U</tipo_residencia>') && x.includes('<tipo_documento>04</tipo_documento>') && x.includes('<total_a_pagar>19.95</total_a_pagar>'));
+  // 11b. Empresa alemana con NIF-IVA válido en VIES y ROI
+  o = newOrder(U, BILLX('DEU', { bill_type: 'J', bill_name: 'Test GmbH', bill_vat_eu: 'DE123456789' })); await hook(o.sess);
+  x = (await last()).xml || '';
+  const vq = (await calls()).filter((c) => c.vies).pop();
+  t('Empresa alemana con NIF-IVA válido: consulta VIES con DE + número', vq && vq.vies.countryCode === 'DE' && vq.vies.vatNumber === '123456789');
+  t('…inversión del sujeto pasivo, IVA 0 %', inv(o.id, "status||'|'||tax_treatment||'|'||base_cents||'+'||tax_cents||'|'||vies_valid") === 'emitida|ue_b2b|1995+0|true');
+  t('…XML: clave 01, S2, impuesto al 0 % y NIF-IVA (tipo 02)', x.includes('<clave_regimen>01</clave_regimen><tipo>S2</tipo>') && x.includes('<porcentaje>0</porcentaje><importe>0.00</importe>') && x.includes('<tipo_documento>02</tipo_documento>') && x.includes('<numero_documento>DE123456789</numero_documento>'));
+  // 11c. Empresa con NIF-IVA no válido en VIES: se trata como particular (OSS)
+  o = newOrder(U, BILLX('ITA', { bill_type: 'J', bill_name: 'Test Srl', bill_vat_eu: 'IT99999999999' })); await hook(o.sess);
+  t('Empresa italiana con NIF-IVA no válido: OSS al 22 %', inv(o.id, "tax_treatment||'|'||vies_valid||'|'||dest_vat_rate") === 'ue_oss|false|22');
+  // 11d. VIES caído: no se emite (no se adivina), queda para reintentar
+  o = newOrder(U, BILLX('NLD', { bill_type: 'J', bill_name: 'Test BV', bill_vat_eu: 'CAIDO' })); await hook(o.sess);
+  t('VIES no disponible: no se emite y queda anotado', inv(o.id, "status||'|'||coalesce(last_error,'')").match(/^(pendiente|error)\|.*VIES/) !== null, inv(o.id, "status||'|'||coalesce(last_error,'')"));
+  t('…pero la licencia se entrega igual', sql(`select status from orders where id='${o.id}'`) === 'paid');
+  // 11e. Fuera de la UE
+  o = newOrder(U, BILLX('USA')); await hook(o.sess);
+  x = (await last()).xml || '';
+  t('Cliente en Estados Unidos: no sujeta, base = total', inv(o.id, "status||'|'||tax_treatment||'|'||base_cents||'+'||tax_cents") === 'emitida|fuera_ue|1995+0');
+  t('…XML: clave 01, N2, sin impuestos, residencia E', x.includes('<clave_regimen>01</clave_regimen><tipo>N2</tipo>') && !x.includes('<impuestos_repercutidos>') && x.includes('<tipo_residencia>E</tipo_residencia>') && x.includes('<codigo_pais>USA</codigo_pais>'));
+  // 11f. Canarias = España al 21 %
+  o = newOrder(U, BILL.replace('"28013"', '"35001"').replace('"Madrid","bill_province":"Madrid"', '"Las Palmas","bill_province":"Las Palmas"')); await hook(o.sess);
+  t('Canarias se factura como España al 21 %', inv(o.id, "tax_treatment||'|'||tax_cents") === 'nacional|346');
+  // 11g. Sin OSS, particular UE lleva IVA español
+  sql(`update settings set value=value||'{"oss":false}' where key='invoicing'`);
+  o = newOrder(U, BILLX('PRT')); await hook(o.sess);
+  t('Sin alta en OSS, particular de Portugal lleva IVA español', inv(o.id, "tax_treatment||'|'||tax_cents||'|'||dest_country") === 'nacional|346|PRT');
+  sql(`update settings set value=value||'{"oss":true}' where key='invoicing'`);
 
   // 12. Emisión interrumpida (bloqueo caducado) → incierta
+  o = newOrder(U); sql(`update settings set value=value||'{"enabled":false}' where key='invoicing'`); await hook(o.sess);
+  sql(`update settings set value=value||'{"enabled":true}' where key='invoicing'`);
+  sql(`select invoice_prepare('${o.id}')`);
   sql(`update invoices set status='emitiendo', locked_until=now()-interval '1 minute' where order_id='${o.id}'`);
   await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } });
   t('Emisión interrumpida pasa a «incierta»', sql(`select status from invoices where order_id='${o.id}'`) === 'incierta');
+
+  // 12b. Rectificativas y PDF desde el panel (administrador con sesión real)
+  const SR = process.env.SERVICE_ROLE_KEY, ANON = process.env.ANON_KEY, A = 'http://127.0.0.1:54321';
+  const mkUser = async (email, pw) => { await fetch(A + '/auth/v1/admin/users', { method: 'POST', headers: { apikey: SR, Authorization: 'Bearer ' + SR, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw, email_confirm: true }) });
+    const r = await (await fetch(A + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }) })).json(); return r.access_token; };
+  const tokA = await mkUser('info@homerlin.com', 'Prueba-Admin-123'), tokB = await mkUser('otro@example.com', 'Prueba-Otro-123');
+  const call = (tok, path, body) => fetch(F + path, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const rpcA = async (name, args) => { const r = await fetch(A + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tokA, 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); const d = await r.json(); if (!r.ok) throw new Error(d.message); return d; };
+  o = newOrder(U); await hook(o.sess);
+  const orig = inv(o.id, 'id'), origNum = inv(o.id, 'number');
+  const key = crypto.randomUUID();
+  const rid = await rpcA('admin_create_rectificativa', { p_original: orig, p_amount_cents: 1000, p_motivo: '16', p_reason: 'Devolución parcial', p_key: key });
+  const rid2 = await rpcA('admin_create_rectificativa', { p_original: orig, p_amount_cents: 1000, p_motivo: '16', p_reason: 'Devolución parcial', p_key: key });
+  t('Rectificativa: repetir la misma petición no crea otra', rid === rid2 && sql(`select count(*) from invoices where original_id='${orig}'`) === '1');
+  let er = await (await call(tokA, '/admin', { action: 'emit_rect', id: rid })).json();
+  x = (await last()).xml || '';
+  t('…se emite enlazada a la original', er.ok === true && sql(`select status||'|'||external_id||'|'||total_cents||'|'||base_cents||'+'||tax_cents from invoices where id='${rid}'`) === `emitida|TV-${sql(`select number from orders where id='${o.id}'`)}-R1|-1000|-827+-173`);
+  t('…XML: R1, serie rectificativa, importes negativos y datos de la original', x.includes('<tipo_factura>R1</tipo_factura>') && x.includes('<serie_factura>R2026/</serie_factura>') && x.includes('<factura_rectificativa>1</factura_rectificativa>') && x.includes(`<factura_rectificativa_numero>${origNum}</factura_rectificativa_numero>`) && x.includes('<factura_rectificativa_motivo_codigo>16</factura_rectificativa_motivo_codigo>') && x.includes('<total_a_pagar>-10.00</total_a_pagar>'));
+  await mode('ok'); er = await (await call(tokA, '/admin', { action: 'emit_rect', id: rid })).json();
+  t('…volver a emitirla no llama otra vez a Facturantia', (await calls()).length === 0 && er.ok !== true, JSON.stringify(er));
+  let over = ''; try { await rpcA('admin_create_rectificativa', { p_original: orig, p_amount_cents: 1000, p_motivo: '16', p_reason: 'x', p_key: crypto.randomUUID() }); } catch (e) { over = e.message; }
+  t('…no se puede devolver más que la original (10,00 + 10,00 > 19,95)', over === 'supera_importe_original', over);
+  let notAdm = false; try { const r = await fetch(A + '/rest/v1/rpc/admin_create_rectificativa', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tokB, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_original: orig, p_amount_cents: 1, p_motivo: '16', p_reason: 'x', p_key: 'k' }) }); notAdm = !r.ok; } catch (e) { notAdm = true; }
+  t('…un cliente no puede crear rectificativas', notAdm);
+  // PDF por el servidor: sigue la redirección con la cookie de sesión; nunca devuelve el enlace
+  sql(`update invoices set pdf_ref='http://172.18.0.1:9911/pdf' where id='${orig}'`);
+  let pr = await call(tokA, '/factura', { id: orig });
+  const body = await pr.text();
+  t('PDF: el servidor lo descarga siguiendo la redirección y la cookie', pr.status === 200 && pr.headers.get('content-type') === 'application/pdf' && body.startsWith('%PDF'));
+  pr = await call(tokB, '/factura', { id: orig });
+  t('…otro usuario no puede descargarlo', pr.status === 404);
+  sql(`update invoices set pdf_ref='http://172.18.0.1:9911/pdf2' where id='${orig}'`);
+  pr = await call(tokA, '/factura', { id: orig });
+  t('…si Facturantia no da un PDF, error claro sin filtrar nada', pr.status === 502 && !(await pr.text()).includes('9911'));
 
   // 13. Permisos: un cliente no ve facturas ajenas ni la tabla
   const asUser = (uid, q) => sql(`set role authenticated; select set_config('request.jwt.claims','{"sub":"${uid}","role":"authenticated"}',false); ${q}`).split('\n').pop();

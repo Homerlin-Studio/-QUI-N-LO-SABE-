@@ -42,8 +42,20 @@ export async function currentPrice(db: SupabaseClient) {
 }
 
 export const BILLING_FIELDS = ['bill_type', 'bill_name', 'bill_doc_type', 'bill_doc', 'bill_address', 'bill_zip', 'bill_city', 'bill_province', 'bill_country'] as const;
+export const SNAPSHOT_FIELDS = [...BILLING_FIELDS, 'bill_vat_eu'] as const;
 export function billingMissing(p: Record<string, unknown>) {
-  return BILLING_FIELDS.filter((k) => !String(p?.[k] ?? '').trim());
+  const miss: string[] = BILLING_FIELDS.filter((k) => !String(p?.[k] ?? '').trim());
+  if (String(p?.bill_country || 'ESP') === 'ESP' && p?.bill_doc && !validSpanishDoc(String(p.bill_doc))) miss.push('bill_doc');
+  return miss;
+}
+
+// NIF, NIE o CIF español (misma comprobación que en la página, repetida en el servidor).
+export function validSpanishDoc(doc: string) {
+  doc = doc.toUpperCase().replace(/[\s.-]/g, '');
+  const L = 'TRWAGMYFPDXBNJZSQVHLCKE';
+  if (/^\d{8}[A-Z]$/.test(doc)) return L[+doc.slice(0, 8) % 23] === doc[8];
+  if (/^[XYZ]\d{7}[A-Z]$/.test(doc)) return L[+('XYZ'.indexOf(doc[0]) + doc.slice(1, 8)) % 23] === doc[8];
+  return /^[ABCDEFGHJNPQRSUVW]\d{7}[0-9A-J]$/.test(doc) || /^[KLM]\d{7}[A-Z]$/.test(doc);
 }
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));

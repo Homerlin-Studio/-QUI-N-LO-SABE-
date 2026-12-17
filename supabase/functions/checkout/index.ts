@@ -1,5 +1,5 @@
 // Crea el pago (Stripe Checkout o PayPal) para el usuario con sesión iniciada y devuelve la URL a la que ir.
-import { admin, billingMissing, BILLING_FIELDS, caller, currentPrice, env, getSetting, json, preflight, SITE, STRIPE_API } from '../_shared/util.ts';
+import { admin, billingMissing, SNAPSHOT_FIELDS, caller, currentPrice, env, getSetting, json, preflight, SITE, STRIPE_API } from '../_shared/util.ts';
 import { paypalCreate } from '../_shared/paypal.ts';
 
 // Marca de esta app en los pagos: si la cuenta de Stripe se comparte, el webhook ignora los pagos ajenos.
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
     if (!prof.terms_accepted_at) return json({ error: 'condiciones' }, 400);
 
     const price = await currentPrice(db);
-    const billing = Object.fromEntries(BILLING_FIELDS.map((k) => [k, prof[k]]));
+    const billing = Object.fromEntries(SNAPSHOT_FIELDS.map((k) => [k, prof[k]]));
     const { data: order, error } = await db.from('orders').insert({
       user_id: user.id, email: prof.email, provider, amount_cents: price.cents, currency: price.currency, billing,
     }).select().single();

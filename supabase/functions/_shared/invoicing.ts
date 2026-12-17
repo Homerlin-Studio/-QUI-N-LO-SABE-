@@ -3,11 +3,14 @@
 // - invoice_claim reserva la factura de forma atómica: dos peticiones simultáneas no emiten dos veces.
 // - Si Facturantia no responde (timeout, 5xx), la factura queda «incierta» y no se reemite sola:
 //   hay que comprobarla en Facturantia y resolverla en el panel.
+// - El tratamiento fiscal (España, UE empresa, UE particular OSS, fuera de la UE) se decide aquí, en el servidor.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { configured, emitInvoice, pdfLink, Uncertain, type Billing } from './facturantia.ts';
+import { checkVies, decide, EU } from './tax.ts';
 import { env, getSetting } from './util.ts';
 
 export type InvoicingCfg = { enabled?: boolean; admin_only?: boolean; prefix?: string; serie?: string; serie_rect?: string; auid?: string; roi?: boolean; oss?: boolean };
+const PRODUCT = '¿Quién lo sabe? · Licencia de por vida';
 
 export async function issueInvoice(db: SupabaseClient, orderId: string, opts: { manual?: boolean } = {}) {
   const cfg = await getSetting<InvoicingCfg>(db, 'invoicing');
@@ -19,29 +22,57 @@ export async function issueInvoice(db: SupabaseClient, orderId: string, opts: { 
     const { data: p } = await db.from('profiles').select('is_admin').eq('id', order.user_id).maybeSingle();
     if (!p?.is_admin) return { skipped: 'solo_admin' };
   }
-  // Tratamientos que aún no están implementados: no se emiten (quedan pendientes en el panel).
   const { data: prep, error: e1 } = await db.rpc('invoice_prepare', { p_order: orderId });
   if (e1) throw e1;
-  const country = String(prep.billing?.bill_country || 'ESP');
-  if (country !== 'ESP') {
-    await db.from('invoices').update({ last_error: 'Venta fuera de España: tratamiento fiscal pendiente de configurar' }).eq('id', prep.id).eq('status', 'pendiente');
-    return { skipped: 'tratamiento_pendiente' };
-  }
-  const { data: inv, error: e2 } = await db.rpc('invoice_claim', { p_id: prep.id });
-  if (e2) throw e2;
-  if (!inv?.id) return { status: prep.status, skipped: 'ocupada_o_hecha' };
+  if (!['pendiente', 'error'].includes(prep.status)) return { status: prep.status, skipped: 'ocupada_o_hecha' };
 
+  // Tratamiento fiscal (solo mientras no se ha emitido).
+  const b = prep.billing as Billing & { bill_vat_eu?: string };
+  const country = String(b.bill_country || 'ESP').toUpperCase();
+  let vies: boolean | null = null;
+  if (EU.includes(country) && b.bill_type === 'J' && b.bill_vat_eu) {
+    vies = (await checkVies(country, b.bill_vat_eu)).valid;
+    if (vies === null) {
+      await db.from('invoices').update({ last_error: 'VIES no disponible: se reintentará' }).eq('id', prep.id).in('status', ['pendiente', 'error']);
+      return { skipped: 'vies_no_disponible' };
+    }
+  }
+  const price = await getSetting<{ vatRate?: number }>(db, 'price');
+  const ossRates = await getSetting<Record<string, number>>(db, 'oss_rates');
+  const t = decide({ country, billType: b.bill_type, vatEu: b.bill_vat_eu, viesValid: vies, totalCents: prep.total_cents, spainRate: price.vatRate ?? 21, roi: !!cfg.roi, oss: !!cfg.oss, ossRates });
+  if ('error' in t) {
+    await db.from('invoices').update({ last_error: t.error }).eq('id', prep.id).in('status', ['pendiente', 'error']);
+    return { skipped: 'tratamiento', error: t.error };
+  }
+  await db.rpc('invoice_set_treatment', { p_id: prep.id, p: t });
+  return emit(db, prep.id, order.provider, order.paid_at, cfg);
+}
+
+// Emite una factura ya preparada (ordinaria o rectificativa) usando el bloqueo atómico.
+export async function emit(db: SupabaseClient, invoiceId: string, provider: string, paidAt: string | null, cfg: InvoicingCfg) {
+  const { data: inv, error: e2 } = await db.rpc('invoice_claim', { p_id: invoiceId });
+  if (e2) throw e2;
+  if (!inv?.id) return { skipped: 'ocupada_o_hecha' };
   const shop = await getSetting<{ productName?: string }>(db, 'shop');
-  const b = inv.billing as Billing;
+  const texts = await getSetting<Record<string, string>>(db, 'tax_texts');
+  const b = inv.billing as Billing & { bill_vat_eu?: string };
+  let rect;
   try {
+    if (inv.kind === 'rectificativa') {
+      const { data: o } = await db.from('invoices').select('number, ejercicio, issued_at').eq('id', inv.original_id).single();
+      if (!o) throw new Error('original no encontrada');
+      rect = { numero: o.number, ejercicio: o.ejercicio, fecha: new Date(o.issued_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }), motivo: inv.rect_motivo || '16', tipo: (inv.rect_tipo || 'I') as 'I' };
+    }
     const r = await emitInvoice({
       externalId: inv.external_id, serie: inv.serie || cfg.serie!, ejercicio: inv.ejercicio,
       baseCents: inv.base_cents, taxCents: inv.tax_cents, totalCents: inv.total_cents, vatRate: Number(inv.tax_rate),
-      concept: shop.productName || '¿Quién lo sabe? · Licencia de por vida', billing: b,
-      method: order.provider === 'paypal' ? env('FACTURANTIA_METODO_PAYPAL', 'tarjeta') : env('FACTURANTIA_METODO_STRIPE', 'tarjeta'),
-      date: new Date(order.paid_at || Date.now()),
+      concept: (shop.productName || PRODUCT) + (rect && inv.reason ? ' · Rectificación: ' + inv.reason : ''),
+      billing: b, treatment: inv.tax_treatment, justification: texts[inv.tax_treatment] || '',
+      method: provider === 'paypal' ? env('FACTURANTIA_METODO_PAYPAL', 'tarjeta') : env('FACTURANTIA_METODO_STRIPE', 'tarjeta'),
+      date: inv.kind === 'rectificativa' ? new Date() : new Date(paidAt || Date.now()), rect,
     });
-    const pdf = cfg.auid ? pdfLink(cfg.auid, inv.external_id, b.bill_doc, inv.ejercicio) : null;
+    const doc = inv.tax_treatment === 'ue_b2b' && b.bill_vat_eu ? b.bill_vat_eu : b.bill_doc;
+    const pdf = cfg.auid ? pdfLink(cfg.auid, inv.external_id, doc, inv.ejercicio) : null;
     await db.rpc('invoice_finish', { p_id: inv.id, p_outcome: 'emitida', p_http: r.status, p_msg: 'ok', p_number: r.number, p_qr: r.qr, p_pdf: pdf });
     return { status: 'emitida', number: r.number };
   } catch (e) {

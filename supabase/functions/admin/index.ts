@@ -1,6 +1,7 @@
 // Acciones del panel que necesitan la clave de servicio: borrar usuarios, reintentar facturas, crear usuarios.
 import { admin, caller, json, preflight } from '../_shared/util.ts';
-import { issueInvoice } from '../_shared/invoicing.ts';
+import { emit, issueInvoice, type InvoicingCfg } from '../_shared/invoicing.ts';
+import { getSetting } from '../_shared/util.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
 
 Deno.serve(async (req) => {
@@ -35,6 +36,17 @@ Deno.serve(async (req) => {
       case 'retry_invoice': {
         // Reintento manual desde el panel. Nunca reemite una factura emitida o incierta (lo impide invoice_claim).
         const r = await issueInvoice(db, body.id, { manual: true });
+        return json({ ok: r.status === 'emitida', ...r });
+      }
+      case 'emit_rect': {
+        // La rectificativa la crea el panel (admin_create_rectificativa, idempotente); aquí solo se emite.
+        const { data: inv } = await db.from('invoices').select('id, kind, order_id').eq('id', body.id).single();
+        if (!inv || inv.kind !== 'rectificativa') return json({ error: 'no_es_rectificativa' }, 400);
+        const cfg = await getSetting<InvoicingCfg>(db, 'invoicing');
+        if (!cfg.enabled) return json({ ok: false, skipped: 'desactivada' });
+        const { data: o } = await db.from('orders').select('provider, paid_at').eq('id', inv.order_id).single();
+        if (!o) return json({ error: 'pedido' }, 404);
+        const r = await emit(db, inv.id, o.provider, o.paid_at, cfg);
         return json({ ok: r.status === 'emitida', ...r });
       }
       case 'test_email': {

@@ -92,7 +92,7 @@
   async function load() {
     var s = await sb.auth.getSession();
     if (!s.data.session) return loginView();
-    try { acc = await rpc('my_account'); } catch (e) { if (/sin_sesion|JWT/i.test(e.message)) { await sb.auth.signOut(); return loginView(); } main.innerHTML = '<div class="msg err">' + errText(e) + '</div>'; return; }
+    try { acc = await rpc('my_account'); acc.invoices = await rpc('my_invoices').catch(function () { return []; }); } catch (e) { if (/sin_sesion|JWT/i.test(e.message)) { await sb.auth.signOut(); return loginView(); } main.innerHTML = '<div class="msg err">' + errText(e) + '</div>'; return; }
     who.textContent = acc.profile.email; logoutBtn.classList.remove('hidden');
     if (payRet === 'ok' && !(acc.license && acc.license.active)) return waitPayment();
     if (paypalTok) return capturePaypal();
@@ -130,9 +130,12 @@
         return '<li><span><span class="dot' + (s.active ? '' : ' off') + '"></span><b>' + esc(s.device || 'Pantalla') + '</b><br><span class="small muted">Activada ' + esc(date(s.created_at)) + ' · último uso ' + esc(date(s.last_seen)) + '</span></span>' +
           (s.active ? '<button class="btn ghost sm" data-close="' + s.id + '">Cerrar</button>' : '<span class="small muted">cerrada</span>') + '</li>';
       }).join('') + '</ul>' : '<p class="muted">Aún no has abierto el plató en ninguna pantalla.</p>') + '</div>' +
-      (orders.length ? '<div class="card"><h3>Compras y facturas</h3><ul class="list">' + orders.map(function (o) {
-        return '<li><span><b>Pedido nº ' + o.number + '</b> · ' + money(o.amount_cents / 100) + '<br><span class="small muted">' + esc(date(o.created_at)) + (o.status === 'refunded' ? ' · reembolsado' : '') + '</span></span>' +
-          (o.invoice_url ? '<a class="btn ghost sm" target="_blank" rel="noopener" href="' + esc(o.invoice_url) + '">Factura ' + esc(o.invoice_number || '') + '</a>' : '<span class="small muted">' + (o.invoice_number ? esc(o.invoice_number) : 'factura en preparación') + '</span>') + '</li>';
+      (orders.length ? '<div class="card"><h3>Mis pedidos y facturas</h3><ul class="list">' + orders.map(function (o) {
+        var inv = (acc.invoices || []).filter(function (i) { return i.order_number === o.number; });
+        return '<li style="flex-wrap:wrap"><span><b>Pedido nº ' + o.number + '</b> · ' + money(o.amount_cents / 100) + '<br><span class="small muted">' + esc(date(o.created_at)) + (o.status === 'refunded' ? ' · reembolsado' : '') + '</span></span><span>' +
+          (inv.length ? inv.map(function (i) {
+            return i.status === 'emitida' ? '<button class="btn ghost sm" data-pdf="' + i.id + '">' + (i.kind === 'rectificativa' ? 'Rectificativa ' : 'Factura ') + esc(i.number || '') + ' ⬇</button>' : '<span class="small muted">' + (i.kind === 'rectificativa' ? 'rectificativa' : 'factura') + ' en preparación</span>';
+          }).join(' ') : '<span class="small muted">factura en preparación</span>') + '</span></li>';
       }).join('') + '</ul></div>' : '') +
       billingCard(true);
   }
@@ -165,7 +168,13 @@
   }
 
   // ------------------------------------------------------------ datos de facturación
-  var COUNTRIES = [['ESP', 'España'], ['PRT', 'Portugal'], ['AND', 'Andorra'], ['FRA', 'Francia'], ['ITA', 'Italia'], ['DEU', 'Alemania'], ['BEL', 'Bélgica'], ['NLD', 'Países Bajos'], ['IRL', 'Irlanda'], ['GBR', 'Reino Unido'], ['CHE', 'Suiza'], ['MEX', 'México'], ['ARG', 'Argentina'], ['COL', 'Colombia'], ['CHL', 'Chile'], ['PER', 'Perú'], ['USA', 'Estados Unidos']];
+  // Todos los países, con el nombre en español y ordenados (se guarda el código ISO-3 que pide Facturantia).
+  var COUNTRIES = (function () {
+    var dn = null; try { dn = new Intl.DisplayNames(['es'], { type: 'region' }); } catch (e) {}
+    return (window.TVS_PAISES || [['ESP', 'ES']]).map(function (p) { var n = p[1]; try { n = dn ? dn.of(p[1]) : p[1]; } catch (e) {} return [p[0], n]; })
+      .sort(function (a, b) { return a[0] === 'ESP' ? -1 : b[0] === 'ESP' ? 1 : a[1].localeCompare(b[1], 'es'); });
+  })();
+  var EU = ['AUT', 'BEL', 'BGR', 'HRV', 'CYP', 'CZE', 'DNK', 'EST', 'FIN', 'FRA', 'DEU', 'GRC', 'HUN', 'IRL', 'ITA', 'LVA', 'LTU', 'LUX', 'MLT', 'NLD', 'POL', 'PRT', 'ROU', 'SVK', 'SVN', 'SWE'];
   var PROV = ['', 'Araba/Álava', 'Albacete', 'Alicante', 'Almería', 'Ávila', 'Badajoz', 'Illes Balears', 'Barcelona', 'Burgos', 'Cáceres', 'Cádiz', 'Castellón', 'Ciudad Real', 'Córdoba', 'A Coruña', 'Cuenca', 'Girona', 'Granada', 'Guadalajara', 'Gipuzkoa', 'Huelva', 'Huesca', 'Jaén', 'León', 'Lleida', 'La Rioja', 'Lugo', 'Madrid', 'Málaga', 'Murcia', 'Navarra', 'Ourense', 'Asturias', 'Palencia', 'Las Palmas', 'Pontevedra', 'Salamanca', 'Santa Cruz de Tenerife', 'Cantabria', 'Segovia', 'Sevilla', 'Soria', 'Tarragona', 'Teruel', 'Toledo', 'Valencia', 'Valladolid', 'Bizkaia', 'Zamora', 'Zaragoza', 'Ceuta', 'Melilla'];
 
   function billingForm() {
@@ -179,6 +188,7 @@
       '<div class="f"><label for="b_city">Población</label><input id="b_city" maxlength="50" autocomplete="address-level2" value="' + v('bill_city') + '" required></div></div>' +
       '<div class="grid2"><div class="f"><label for="b_prov">Provincia</label><input id="b_prov" maxlength="50" autocomplete="address-level1" list="provs" value="' + v('bill_province') + '" required><datalist id="provs">' + PROV.slice(1).map(function (x) { return '<option value="' + x + '">'; }).join('') + '</datalist></div>' +
       '<div class="f"><label for="b_country">País</label><select id="b_country" autocomplete="country">' + COUNTRIES.map(function (c) { return '<option value="' + c[0] + '"' + ((p.bill_country || 'ESP') === c[0] ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="f" id="vatBox"><label for="b_vat">NIF-IVA intracomunitario (VAT), si la empresa lo tiene</label><input id="b_vat" value="' + v('bill_vat_eu') + '" autocapitalize="characters" placeholder="FR12345678901"><span class="small muted">Lo comprobamos en el sistema europeo VIES.</span></div>' +
       '<div class="f"><label for="b_phone">Teléfono (opcional, por si hay algún problema con el pedido)</label><input id="b_phone" type="tel" autocomplete="tel" value="' + v('phone') + '"></div></form>';
   }
   function billingCard() {
@@ -187,7 +197,7 @@
   }
   function validDoc(doc, country, type) {
     doc = doc.toUpperCase().replace(/[\s.-]/g, '');
-    if (country !== 'ESP') return doc.length >= 4;
+    if (country !== 'ESP') return doc.length >= 3;
     var L = 'TRWAGMYFPDXBNJZSQVHLCKE';
     if (/^\d{8}[A-Z]$/.test(doc)) return L[+doc.slice(0, 8) % 23] === doc[8];
     if (/^[XYZ]\d{7}[A-Z]$/.test(doc)) return L[+('XYZ'.indexOf(doc[0]) + doc.slice(1, 8)) % 23] === doc[8];
@@ -199,7 +209,8 @@
     var g = function (id) { var el = $('#' + id); return el ? el.value.trim() : ''; };
     var doc = g('b_doc').toUpperCase().replace(/[\s.-]/g, ''), country = g('b_country') || 'ESP';
     return {
-      bill_type: g('b_type'), bill_name: g('b_name'), bill_doc: doc, bill_doc_type: country === 'ESP' ? (/^[XYZ]/.test(doc) ? 'nie' : 'nif') : (country === 'PRT' || country === 'FRA' || country === 'ITA' || country === 'DEU' || country === 'BEL' || country === 'NLD' || country === 'IRL' ? '02' : '04'),
+      bill_type: g('b_type'), bill_name: g('b_name'), bill_doc: doc, bill_doc_type: country === 'ESP' ? (/^[XYZ]/.test(doc) ? 'nie' : 'nif') : '04',
+      bill_vat_eu: g('b_type') === 'J' && EU.indexOf(country) >= 0 ? g('b_vat').toUpperCase().replace(/[^A-Z0-9]/g, '') : '',
       bill_address: g('b_addr'), bill_zip: g('b_zip'), bill_city: g('b_city'), bill_province: g('b_prov'), bill_country: country, phone: g('b_phone')
     };
   }
@@ -217,8 +228,13 @@
   function bindBilling() {
     var t = $('#b_type'), zip = $('#b_zip');
     if (!t) return;
-    var lab = function () { var j = t.value === 'J'; $('#b_namel').textContent = j ? 'Razón social' : 'Nombre y apellidos'; $('#b_docl').textContent = j ? 'CIF / NIF' : 'NIF / NIE'; };
-    t.onchange = lab; lab();
+    var lab = function () {
+      var j = t.value === 'J', es = $('#b_country').value === 'ESP';
+      $('#b_namel').textContent = j ? 'Razón social' : 'Nombre y apellidos';
+      $('#b_docl').textContent = es ? (j ? 'CIF / NIF' : 'NIF / NIE') : (j ? 'Número de identificación fiscal' : 'Documento de identidad o pasaporte');
+      $('#vatBox').classList.toggle('hidden', !(j && EU.indexOf($('#b_country').value) >= 0));
+    };
+    t.onchange = lab; $('#b_country').onchange = lab; lab();
     zip.oninput = function () { if ($('#b_country').value === 'ESP' && /^\d{5}$/.test(zip.value)) { var p = PROV[+zip.value.slice(0, 2)]; if (p) $('#b_prov').value = p; } };
   }
 
@@ -237,6 +253,7 @@
         location.href = './?tv=1';
       } catch (err) { busy(ph, false); alert(errText(err)); }
     };
+    main.querySelectorAll('[data-pdf]').forEach(function (b) { b.onclick = function () { downloadPdf(b.dataset.pdf, b); }; });
     main.querySelectorAll('[data-close]').forEach(function (b) {
       b.onclick = async function () { busy(b, true); await rpc('my_screen_close', { p_id: b.dataset.close }); acc = await rpc('my_account'); render(); };
     });
@@ -253,6 +270,18 @@
         acc = await rpc('my_account'); flash = '<div class="msg okm">🎁 ¡Código canjeado! Tu licencia ya está activa.</div>'; render(); window.scrollTo(0, 0);
       } catch (err) { busy(b, false); msg($('#mr'), errText(err)); }
     };
+  }
+
+  // El PDF lo descarga el servidor (sin enlaces con datos de acceso) y llega aquí como archivo.
+  async function downloadPdf(id, btn) {
+    busy(btn, true);
+    try {
+      var s = await sb.auth.getSession();
+      var r = await fetch(C.supabaseUrl.replace(/\/$/, '') + '/functions/v1/factura', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey, Authorization: 'Bearer ' + s.data.session.access_token }, body: JSON.stringify({ id: id }) });
+      if (!r.ok) throw new Error('pdf');
+      var a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'factura.pdf'; a.click();
+    } catch (e) { alert('La factura aún no está disponible para descargar. Inténtalo en unos minutos o escríbenos.'); }
+    busy(btn, false);
   }
 
   async function approve(code, btn) {

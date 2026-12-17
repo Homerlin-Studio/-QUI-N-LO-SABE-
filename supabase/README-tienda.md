@@ -62,7 +62,7 @@ el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compr
 
 ## Facturación (Facturantia / Verifactu)
 - Se configura en el panel → Ajustes → Facturación: emisión activada o no, **solo para administradores** (modo de prueba),
-  prefijo del identificador externo (por defecto `Q`; V, S y H están reservados para otras apps), **serie ordinaria y
+  prefijo del identificador externo (por defecto `TV`; V, S y H están reservados para otras apps), **serie ordinaria y
   rectificativa existentes** en Facturantia (la numeración la pone Facturantia, así que se respeta la secuencia actual),
   AUID para el enlace al PDF, y altas en ROI y OSS.
 - Empieza desactivada. Cada cobro genera como mucho una factura ordinaria (`invoices`, índice único por referencia de pago),
@@ -71,9 +71,18 @@ el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compr
   puede que exista, así que nunca se reemite sola. Se comprueba en Facturantia y se resuelve en Panel → Facturas.
 - La revisión diaria reconcilia: pregunta a Stripe/PayPal por pedidos pendientes (webhooks perdidos), reintenta facturas en
   error (máx. 5) y crea las que faltan en cobros ya pagados. Los pagos de Stripe de otras apps (sin `metadata.app = tvshow-quien`) se ignoran.
-- **Aún no activado**: ventas fuera de España (ROI, OSS, fuera de la UE), rectificativas y descarga del PDF desde el servidor.
-  Esas facturas quedan «pendientes» hasta tener la referencia (skill facturantia-verifactu).
-- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (25 comprobaciones).
+- Tratamiento fiscal (decidido en el servidor; el precio cobrado no cambia):
+  España, con Canarias, Ceuta y Melilla: IVA de Ajustes → Precio.
+  Empresa de la UE con NIF-IVA válido en VIES y alta en el ROI: S2, clave 01, IVA 0 %, documento tipo 02.
+  Particular de la UE (o empresa sin NIF-IVA válido) con alta en el OSS: N2, clave 17, sin impuestos repercutidos;
+  se guarda aparte el IVA del país de destino (Ajustes → IVA de los países de la UE) para la declaración OSS.
+  Sin alta en el OSS se aplica IVA español. Fuera de la UE: N2, clave 01, sin impuestos.
+  Si VIES no responde, la factura espera y se reintenta (no se adivina el tratamiento).
+- Rectificativas por diferencias desde Panel → Facturas → Rectificar: importe negativo, serie rectificativa, enlazada a la
+  original (R1, motivo y número original), idempotentes y sin superar entre todas el importe original.
+- PDF: el cliente y el administrador lo descargan a través de la función `factura`, que lo pide a Facturantia desde el
+  servidor (sigue redirecciones y la cookie de sesión). El enlace nunca llega al navegador del cliente.
+- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (46 comprobaciones).
 
 ## Cómo funciona
 - **Cuenta**: email + código de 6 cifras (sin contraseña, sin SMS). La sesión queda guardada en el móvil.

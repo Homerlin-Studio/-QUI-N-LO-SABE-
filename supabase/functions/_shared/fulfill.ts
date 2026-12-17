@@ -11,11 +11,13 @@ export async function fulfill(db: SupabaseClient, orderId: string, providerRef: 
   if (providerRef && order.provider_ref && order.provider_ref !== providerRef) throw new Error('referencia de pago distinta para el pedido ' + orderId);
   if (paidCents != null && paidCents < order.amount_cents) throw new Error(`importe pagado ${paidCents} menor que ${order.amount_cents}`);
 
-  const firstTime = order.status !== 'paid';
-  if (firstTime) {
+  // Paso a «pagado» atómico: con avisos simultáneos, solo uno lo consigue (y solo ese manda el correo).
+  let firstTime = false;
+  if (order.status !== 'paid') {
     const upd: Record<string, unknown> = { status: 'paid', paid_at: new Date().toISOString() };
     if (providerRef && !order.provider_ref) upd.provider_ref = providerRef;
-    await db.from('orders').update(upd).eq('id', orderId);
+    const { data: won } = await db.from('orders').update(upd).eq('id', orderId).neq('status', 'paid').select('id');
+    firstTime = !!won?.length;
     order.status = 'paid';
   }
   if (order.user_id) {
@@ -37,6 +39,6 @@ async function receipt(db: SupabaseClient, orderId: string) {
 <p><b>Cómo jugar:</b> abre <b>${esc(SITE().replace(/^https?:\/\//, ''))}/tv</b> en el navegador de la tele, escanea el código QR con este móvil y pulsa «Autorizar». Los concursantes se unen con su móvil, sin cuenta.</p>
 ${button(SITE() + '/cuenta.html', 'Ir a mi cuenta')}
 <p>Pedido nº ${o.number} · ${eur} (IVA incluido)${o.invoice_number ? ` · Factura ${esc(o.invoice_number)}` : ''}</p>
-${o.invoice_url ? `<p><a style="color:#22e0d0" href="${esc(o.invoice_url)}">Descargar la factura</a></p>` : '<p>La factura estará disponible en tu cuenta en cuanto se emita.</p>'}`;
+<p>${o.invoice_number ? 'Puedes descargar la factura' : 'La factura estará disponible'} en tu cuenta${o.invoice_number ? '' : ' en cuanto se emita'}.</p>`;
   await sendMail(db, 'compra', o.email, '¡Ya tienes tu concurso! · Licencia activada', layout('Licencia activada', body));
 }

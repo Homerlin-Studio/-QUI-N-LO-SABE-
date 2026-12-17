@@ -18,19 +18,42 @@ export function configured() {
 
 export type InvoiceInput = {
   externalId: string; serie: string; ejercicio: string; baseCents: number; taxCents: number; totalCents: number; vatRate: number;
-  concept: string; billing: Billing; method: string; date: Date;
+  concept: string; billing: Billing & { bill_vat_eu?: string | null }; method: string; date: Date;
+  treatment?: 'nacional' | 'ue_b2b' | 'ue_oss' | 'fuera_ue'; justification?: string;
+  // Rectificativa (por diferencias, importes en negativo) de una factura ya emitida.
+  rect?: { numero: string; ejercicio: string; fecha: string; motivo: string; tipo: 'I' | 'S' };
+};
+
+// Bloque <fiscalidad_especial> por tratamiento (CLAVE_REGIMEN_TYPE y TIPO_OPERACION_TYPE del XSD).
+const FISCAL: Record<string, { clave: string; tipo: string; taxBlock: boolean }> = {
+  nacional: { clave: '01', tipo: 'S1', taxBlock: true },
+  ue_b2b: { clave: '01', tipo: 'S2', taxBlock: true },     // inversión del sujeto pasivo, IVA 0 %
+  ue_oss: { clave: '17', tipo: 'N2', taxBlock: false },    // OSS: sin impuestos repercutidos
+  fuera_ue: { clave: '01', tipo: 'N2', taxBlock: false },  // no sujeta por reglas de localización
 };
 
 export function buildXml(o: InvoiceInput) {
   if (o.baseCents + o.taxCents !== o.totalCents) throw new Error('importes que no cuadran');
+  const tr = o.treatment || 'nacional', F = FISCAL[tr];
+  if (!F.taxBlock && o.taxCents !== 0) throw new Error('tratamiento sin IVA con cuota distinta de 0');
   const year = o.ejercicio;
   const day = o.date.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD en hora de Madrid
   const total = o.totalCents / 100, base = o.baseCents / 100, iva = o.taxCents / 100;
   const b = o.billing;
   const country = (b.bill_country || 'ESP').toUpperCase();
   const residence = country === 'ESP' ? 'R' : EU.includes(country) ? 'U' : 'E';
-  const docType = country === 'ESP' ? (b.bill_doc_type === 'nie' ? 'nie' : 'nif') : (b.bill_doc_type && !['nif', 'nie'].includes(b.bill_doc_type) ? b.bill_doc_type : residence === 'U' ? '02' : '04');
-  const tax = `<impuestos_repercutidos><impuesto_repercutido><impuesto>IVA</impuesto><porcentaje>${o.vatRate}</porcentaje><importe>${n2(iva)}</importe><base_imponible>${n2(base)}</base_imponible><recargo_equivalencia_importe>0.00</recargo_equivalencia_importe><importe_especial>0.00</importe_especial><importe_total>${n2(iva)}</importe_total></impuesto_repercutido></impuestos_repercutidos>`;
+  let docType: string, docNum: string;
+  if (country === 'ESP') { docType = /^[XYZ]/.test(b.bill_doc) ? 'nie' : 'nif'; docNum = b.bill_doc; }
+  else if (tr === 'ue_b2b' && b.bill_vat_eu) { docType = '02'; docNum = b.bill_vat_eu; }   // NIF-IVA validado en VIES
+  else { docType = '04'; docNum = b.bill_doc; }                                              // documento del país de residencia
+  const tax = F.taxBlock ? `<impuestos_repercutidos><impuesto_repercutido><impuesto>IVA</impuesto><porcentaje>${o.vatRate}</porcentaje><importe>${n2(iva)}</importe><base_imponible>${n2(base)}</base_imponible><recargo_equivalencia_importe>0.00</recargo_equivalencia_importe><importe_especial>0.00</importe_especial><importe_total>${n2(iva)}</importe_total></impuesto_repercutido></impuestos_repercutidos>` : '';
+  const fiscal = tr === 'nacional' ? '' : `<fiscalidad_especial><clave_regimen>${F.clave}</clave_regimen><tipo>${F.tipo}</tipo><justificacion>${x((o.justification || '').slice(0, 2500))}</justificacion></fiscalidad_especial>`;
+  const rect = o.rect ? `<factura_rectificativa>1</factura_rectificativa>
+<factura_rectificativa_numero>${x(o.rect.numero)}</factura_rectificativa_numero>
+<factura_rectificativa_ejercicio>${x(o.rect.ejercicio)}</factura_rectificativa_ejercicio>
+<factura_rectificativa_fecha_emision>${x(o.rect.fecha)}</factura_rectificativa_fecha_emision>
+<factura_rectificativa_motivo_codigo>${x(o.rect.motivo)}</factura_rectificativa_motivo_codigo>
+<factura_rectificativa_tipo>${o.rect.tipo}</factura_rectificativa_tipo>` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <proformas><proforma>
 <external_id>${x(o.externalId)}</external_id>
@@ -40,13 +63,15 @@ export function buildXml(o: InvoiceInput) {
 <fecha_vencimiento>${day}</fecha_vencimiento>
 <fecha_operacion>${day}</fecha_operacion>
 <descripcion_general>${x(o.concept)}</descripcion_general>
-<tipo_factura>F1</tipo_factura>
+<tipo_factura>${o.rect ? 'R1' : 'F1'}</tipo_factura>
+${rect}
 <permitir_email_y_afc>1</permitir_email_y_afc>
+${o.justification && tr !== 'nacional' ? `<literales_legales>${x(o.justification.slice(0, 2500))}</literales_legales>` : ''}
 <cliente>
 <tipo_persona>${b.bill_type === 'J' ? 'J' : 'F'}</tipo_persona>
 <nombre>${x(b.bill_name.slice(0, 50))}</nombre>
 <tipo_documento>${docType}</tipo_documento>
-<numero_documento>${x(b.bill_doc.slice(0, 20))}</numero_documento>
+<numero_documento>${x(docNum.slice(0, 20))}</numero_documento>
 <tipo_residencia>${residence}</tipo_residencia>
 <codigo_pais>${x(country)}</codigo_pais>
 <provincia>${x(b.bill_province.slice(0, 50))}</provincia>
@@ -65,6 +90,7 @@ ${tax}
 <importe_bruto>${n2(base)}</importe_bruto>
 <base_imponible>${n2(base)}</base_imponible>
 <importe_total>${n2(total)}</importe_total>
+${fiscal}
 </concepto></conceptos>
 <importe_bruto>${n2(base)}</importe_bruto>
 <total_descuentos>0</total_descuentos>
