@@ -23,6 +23,8 @@ Deno.serve(async (req) => {
   if (unsure) warn.push(`${unsure} factura(s) con resultado incierto: compruébalas en Facturantia y resuélvelas en el panel (Facturas).`);
   const { count: fails } = await db.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'error').gte('attempts', 5);
   if (fails) warn.push(`${fails} factura(s) fallan tras 5 intentos. Revísalas en el panel (Facturas).`);
+  const { count: rejected } = await db.from('invoices').select('id', { count: 'exact', head: true }).in('aeat_status', ['rechazada', 'aceptada_con_errores']).is('superseded_by', null);
+  if (rejected) warn.push(`${rejected} factura(s) rechazadas o con errores en Hacienda: corrige los datos y reemítelas en el panel (Facturas).`);
   if (rec.errores.length) warn.push('Reconciliación: ' + rec.errores.slice(0, 5).join(' · '));
   if (!env('RESEND_API_KEY')) warn.push('Falta RESEND_API_KEY: no se envían correos.');
 

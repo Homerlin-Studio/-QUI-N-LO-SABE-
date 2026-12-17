@@ -251,7 +251,7 @@
   var INV_ST = { pendiente: '<span class="pill">pendiente</span>', emitiendo: '<span class="pill b">emitiendo…</span>', emitida: '<span class="pill g">emitida</span>', error: '<span class="pill r">error</span>', incierta: '<span class="pill y">incierta</span>', anulada: '<span class="pill">anulada</span>' };
   async function viewInvoices() {
     var c = await rpc('admin_invoice_counts');
-    $('#view').innerHTML = (c.incierta ? '<div class="msg info">⚠️ ' + c.incierta + ' factura(s) con resultado <b>incierto</b> (Facturantia no respondió). Búscalas en Facturantia por su identificador y márcalas como emitidas o no emitidas: no se reintentan solas para no duplicarlas.</div>' : '') +
+    $('#view').innerHTML = (c.rechazada ? '<div class="msg err">' + c.rechazada + ' factura(s) rechazadas o aceptadas con errores por Hacienda. Corrige los datos del cliente y pulsa «Reemitir».</div>' : '') + (c.incierta ? '<div class="msg info">⚠️ ' + c.incierta + ' factura(s) con resultado <b>incierto</b> (Facturantia no respondió). Búscalas en Facturantia por su identificador y márcalas como emitidas o no emitidas: no se reintentan solas para no duplicarlas.</div>' : '') +
       (c.sin_factura ? '<div class="msg info">' + c.sin_factura + ' cobro(s) aún sin factura creada (emisión desactivada, solo para administradores o venta fuera de España). La revisión diaria las crea en cuanto se pueda.</div>' : '') +
       '<div class="card"><div class="tools"><input id="is" type="search" placeholder="Buscar por email, identificador, número o nombre" value="' + esc(invSearch) + '">' +
       '<select id="if">' + [['todas', 'Todas'], ['emitida', 'Emitidas'], ['error', 'Con error'], ['incierta', 'Inciertas'], ['pendiente', 'Pendientes'], ['emitiendo', 'Emitiéndose']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === invFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div><div id="it"></div></div>';
@@ -266,10 +266,12 @@
         var act = (i.status === 'error' || i.status === 'pendiente') && i.kind === 'rectificativa' ? '<button class="btn ghost sm" data-rretry="' + i.id + '">Reintentar</button>'
           : i.status === 'error' || i.status === 'pendiente' ? '<button class="btn ghost sm" data-iretry="' + i.order_id + '">Reintentar</button>'
           : i.status === 'incierta' ? '<button class="btn ghost sm" data-iresolve="' + i.id + '" data-ext="' + esc(i.external_id) + '">Resolver</button>' : '';
-        if (i.status === 'emitida') act = (i.pdf_ref ? '<button class="btn ghost sm" data-ipdf="' + i.id + '">PDF</button> ' : '') + (i.kind === 'ordinaria' ? '<button class="btn ghost sm" data-irect="' + i.id + '" data-ext="' + esc(i.external_id) + '" data-num="' + esc(i.number || '') + '" data-tot="' + i.total_cents + '">Rectificar</button>' : '');
+        var aeatBad = i.aeat_status === 'rechazada' || i.aeat_status === 'aceptada_con_errores';
+        if (i.status === 'emitida' && aeatBad && i.kind === 'ordinaria' && !i.superseded_by) act = '<button class="btn gold sm" data-ireissue="' + i.id + '" data-num="' + esc(i.number || '') + '" data-order="' + i.order_id + '">Reemitir</button>';
+        else if (i.status === 'emitida') act = (i.pdf_ref ? '<button class="btn ghost sm" data-ipdf="' + i.id + '">PDF</button> ' : '') + (i.kind === 'ordinaria' ? '<button class="btn ghost sm" data-irect="' + i.id + '" data-ext="' + esc(i.external_id) + '" data-num="' + esc(i.number || '') + '" data-tot="' + i.total_cents + '">Rectificar</button>' : '');
         return '<tr><td class="mono">' + esc(i.external_id) + (i.kind === 'rectificativa' ? ' <span class="pill y">rect.</span>' : '') + '</td><td>' + (i.number ? esc(i.number) : '—') + '</td>' +
           '<td class="mono">' + i.order_number + '</td><td>' + esc(i.email) + '<br><span class="small muted">' + esc(i.billing.bill_name || '') + '</span></td><td class="small">' + treat(i) + '</td><td>' + money(i.base_cents) + '</td><td>' + money(i.tax_cents) + '</td><td><b>' + money(i.total_cents) + '</b></td>' +
-          '<td>' + (INV_ST[i.status] || i.status) + ' <button class="link small" data-iatt="' + i.id + '">' + i.attempts + ' intento(s)</button>' + (i.last_error ? '<br><span class="small muted">' + esc(i.last_error.slice(0, 140)) + '</span>' : '') + '</td><td>' + act + '</td></tr>';
+          '<td>' + (INV_ST[i.status] || i.status) + (i.superseded_by ? ' <span class="pill">sustituida</span>' : i.aeat_status === 'rechazada' ? ' <span class="pill r">rechazada por Hacienda</span>' : i.aeat_status === 'aceptada_con_errores' ? ' <span class="pill y">Hacienda: con errores</span>' : '') + ' <button class="link small" data-iatt="' + i.id + '">' + i.attempts + ' intento(s)</button>' + (i.last_error ? '<br><span class="small muted">' + esc(i.last_error.slice(0, 140)) + '</span>' : '') + '</td><td>' + act + '</td></tr>';
       }).join('') : '<tr><td colspan="10" class="muted center">Sin facturas</td></tr>') + '</tbody></table></div>' + pager(r.total, invPage, function (p) { invPage = p; loadInvoices(); });
     bindPager();
     $$('[data-iretry]').forEach(function (b) { b.onclick = async function () { busy(b, true); try { var x = await fn('admin', { action: 'retry_invoice', id: b.dataset.iretry }); if (!x.ok) alert('No emitida: ' + (x.error || x.skipped || x.status)); } catch (e) { alert(e.message); } loadInvoices(); }; });
@@ -279,6 +281,13 @@
     }; });
     $$('[data-iresolve]').forEach(function (b) { b.onclick = function () { resolveModal(b.dataset.iresolve, b.dataset.ext); }; });
     $$('[data-rretry]').forEach(function (b) { b.onclick = async function () { busy(b, true); try { var x = await fn('admin', { action: 'emit_rect', id: b.dataset.rretry }); if (!x.ok) alert('No emitida: ' + (x.error || x.skipped || x.status)); } catch (e) { alert(e.message); } loadInvoices(); }; });
+    $$('[data-ireissue]').forEach(function (b) { b.onclick = async function () {
+      if (!confirm('Hacienda rechazó la factura ' + b.dataset.num + '. Se emitirá una factura nueva con los datos fiscales ACTUALES del cliente (corrígelos antes en Usuarios si hace falta) y la original quedará sustituida. ¿Continuar?')) return;
+      busy(b, true);
+      try { await rpc('admin_reissue_invoice', { p_id: b.dataset.ireissue, p_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())) }); var x = await fn('admin', { action: 'retry_invoice', id: b.dataset.order }); if (!x.ok) alert('Creada pero no emitida: ' + (x.error || x.skipped || x.status)); }
+      catch (e) { alert(e.message); }
+      loadInvoices();
+    }; });
     $$('[data-ipdf]').forEach(function (b) { b.onclick = function () { downloadPdf(b, b.dataset.ipdf); }; });
     $$('[data-irect]').forEach(function (b) { b.onclick = function () { rectModal(b.dataset.irect, b.dataset.ext, b.dataset.num, +b.dataset.tot); }; });
   }

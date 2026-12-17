@@ -42,7 +42,7 @@ export async function currentPrice(db: SupabaseClient) {
 }
 
 export const BILLING_FIELDS = ['bill_type', 'bill_name', 'bill_doc_type', 'bill_doc', 'bill_address', 'bill_zip', 'bill_city', 'bill_province', 'bill_country'] as const;
-export const SNAPSHOT_FIELDS = [...BILLING_FIELDS, 'bill_vat_eu'] as const;
+export const SNAPSHOT_FIELDS = [...BILLING_FIELDS, 'bill_vat_eu', 'phone'] as const;
 export function billingMissing(p: Record<string, unknown>) {
   const miss: string[] = BILLING_FIELDS.filter((k) => !String(p?.[k] ?? '').trim());
   if (String(p?.bill_country || 'ESP') === 'ESP' && p?.bill_doc && !validSpanishDoc(String(p.bill_doc))) miss.push('bill_doc');

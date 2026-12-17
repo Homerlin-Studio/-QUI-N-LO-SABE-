@@ -45,12 +45,11 @@ export async function checkVies(country: string, vat: string): Promise<{ valid: 
   const cc = VAT_PREFIX[country]; if (!cc) return { valid: false };
   const num = vat.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(new RegExp('^' + cc), '');
   try {
-    const r = await fetch(Deno.env.get('VIES_API_URL') || 'https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ countryCode: cc, vatNumber: num }), signal: AbortSignal.timeout(15000),
-    });
+    const base = Deno.env.get('VIES_API_URL') || 'https://ec.europa.eu/taxation_customs/vies/rest-api';
+    const r = await fetch(`${base}/ms/${cc}/vat/${encodeURIComponent(num)}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) return { valid: null };
     const d = await r.json();
+    if (d.userError && !['VALID', 'INVALID'].includes(d.userError)) return { valid: null }; // p. ej. MS_UNAVAILABLE
     const v = d.valid ?? d.isValid;
     return typeof v === 'boolean' ? { valid: v, name: d.name } : { valid: null };
   } catch { return { valid: null }; }

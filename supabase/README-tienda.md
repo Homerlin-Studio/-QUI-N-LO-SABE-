@@ -82,7 +82,12 @@ el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compr
   original (R1, motivo y número original), idempotentes y sin superar entre todas el importe original.
 - PDF: el cliente y el administrador lo descargan a través de la función `factura`, que lo pide a Facturantia desde el
   servidor (sigue redirecciones y la cookie de sesión). El enlace nunca llega al navegador del cliente.
-- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (46 comprobaciones).
+- Alineado con el cliente ya verificado con la AEAT en VIRT/Sketch8 (referencia en project-files quien-lo-sabe/tienda/referencia-sketch8):
+  external_id = prefijo + secuencia (TV1, TV2…), fecha de emisión = día de emisión, «Duplicate entry» = incierta,
+  estado en Hacienda guardado (`aeat_status`) y reemisión de las rechazadas desde el panel (no se rectifican).
+  Única diferencia: fuera de la UE (N2) va sin bloque de IVA, como el OSS, porque la AEAT no admite tipo en N1/N2 (error 1237).
+  Secretos: también vale `FACTURANTIA_EMPRESA_API_NOMBRE` (el nombre de la empresa EN LA API, no la razón social).
+- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (54 comprobaciones).
 
 ## Cómo funciona
 - **Cuenta**: email + código de 6 cifras (sin contraseña, sin SMS). La sesión queda guardada en el móvil.

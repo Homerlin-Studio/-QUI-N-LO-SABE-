@@ -67,14 +67,21 @@ export async function emit(db: SupabaseClient, invoiceId: string, provider: stri
       externalId: inv.external_id, serie: inv.serie || cfg.serie!, ejercicio: inv.ejercicio,
       baseCents: inv.base_cents, taxCents: inv.tax_cents, totalCents: inv.total_cents, vatRate: Number(inv.tax_rate),
       concept: (shop.productName || PRODUCT) + (rect && inv.reason ? ' · Rectificación: ' + inv.reason : ''),
-      billing: b, treatment: inv.tax_treatment, justification: texts[inv.tax_treatment] || '',
+      billing: b, treatment: inv.tax_treatment,
+      justification: (texts[inv.tax_treatment] || '').replaceAll('{pais}', inv.dest_country || '').replaceAll('{tipo}', String(inv.dest_vat_rate ?? '')),
       method: provider === 'paypal' ? env('FACTURANTIA_METODO_PAYPAL', 'tarjeta') : env('FACTURANTIA_METODO_STRIPE', 'tarjeta'),
-      date: inv.kind === 'rectificativa' ? new Date() : new Date(paidAt || Date.now()), rect,
+      // Fecha de emisión = hoy (las series se comparten con otras apps y la numeración debe ir en orden de fecha).
+      date: new Date(), rect,
     });
     const doc = inv.tax_treatment === 'ue_b2b' && b.bill_vat_eu ? b.bill_vat_eu : b.bill_doc;
     const pdf = cfg.auid ? pdfLink(cfg.auid, inv.external_id, doc, inv.ejercicio) : null;
     await db.rpc('invoice_finish', { p_id: inv.id, p_outcome: 'emitida', p_http: r.status, p_msg: 'ok', p_number: r.number, p_qr: r.qr, p_pdf: pdf });
-    return { status: 'emitida', number: r.number };
+    await db.from('invoices').update({ aeat_status: r.aeat }).eq('id', inv.id);
+    const expected = inv.serie || cfg.serie; // si la serie no existe o no está activa, Facturantia usa la general
+    if (expected && !String(r.number).startsWith(expected)) {
+      await db.from('invoice_attempts').insert({ invoice_id: inv.id, outcome: 'aviso', message: `Facturantia la numeró fuera de la serie ${expected} (${r.number}): revisa que la serie exista y esté activa en ${inv.ejercicio}.` });
+    }
+    return { status: 'emitida', number: r.number, aeat: r.aeat };
   } catch (e) {
     const outcome = e instanceof Uncertain ? 'incierta' : 'error';
     await db.rpc('invoice_finish', { p_id: inv.id, p_outcome: outcome, p_http: null, p_msg: String((e as Error).message || e) });
