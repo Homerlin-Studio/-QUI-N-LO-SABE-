@@ -16,12 +16,16 @@ export function configured() {
   return !!(env('FACTURANTIA_EMAIL') && env('FACTURANTIA_TOKEN') && env('FACTURANTIA_EMPRESA'));
 }
 
-export function buildXml(o: { externalId: string; totalCents: number; vatRate: number; concept: string; billing: Billing; method: string; date: Date }) {
-  const year = String(o.date.getUTCFullYear());
-  const day = o.date.toISOString().slice(0, 10);
-  const total = o.totalCents / 100;
-  const base = Math.round((total / (1 + o.vatRate / 100)) * 100) / 100;
-  const iva = Math.round((total - base) * 100) / 100;
+export type InvoiceInput = {
+  externalId: string; serie: string; ejercicio: string; baseCents: number; taxCents: number; totalCents: number; vatRate: number;
+  concept: string; billing: Billing; method: string; date: Date;
+};
+
+export function buildXml(o: InvoiceInput) {
+  if (o.baseCents + o.taxCents !== o.totalCents) throw new Error('importes que no cuadran');
+  const year = o.ejercicio;
+  const day = o.date.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD en hora de Madrid
+  const total = o.totalCents / 100, base = o.baseCents / 100, iva = o.taxCents / 100;
   const b = o.billing;
   const country = (b.bill_country || 'ESP').toUpperCase();
   const residence = country === 'ESP' ? 'R' : EU.includes(country) ? 'U' : 'E';
@@ -30,7 +34,7 @@ export function buildXml(o: { externalId: string; totalCents: number; vatRate: n
   return `<?xml version="1.0" encoding="UTF-8"?>
 <proformas><proforma>
 <external_id>${x(o.externalId)}</external_id>
-<serie_factura>${x(env('FACTURANTIA_SERIE', 'TVS' + year + '/'))}</serie_factura>
+<serie_factura>${x(o.serie)}</serie_factura>
 <ejercicio>${year}</ejercicio>
 <fecha_emision>${day}</fecha_emision>
 <fecha_vencimiento>${day}</fecha_vencimiento>
@@ -83,32 +87,44 @@ ${tax}
 }
 
 // Enlace al PDF en el área de cliente de Facturantia (se puede construir de antemano).
-export function pdfLink(externalId: string, doc: string, year: string) {
-  const q = new URLSearchParams({ auid: env('FACTURANTIA_USER_ID'), aen: env('FACTURANTIA_EMPRESA'), aej: year, aeid: externalId, acn: doc });
+export function pdfLink(auid: string, externalId: string, doc: string, year: string) {
+  const q = new URLSearchParams({ auid, aen: env('FACTURANTIA_EMPRESA'), aej: year, aeid: externalId, acn: doc });
   return 'https://www.facturantia.com/ver_afc_api.php?' + q.toString();
 }
 
-export async function emitInvoice(o: Parameters<typeof buildXml>[0]) {
-  const year = String(o.date.getUTCFullYear());
-  const res = await fetch('https://www.facturantia.com/API/proformas_receptor.php', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/xml',
-      'X-Usuario-Email': env('FACTURANTIA_EMAIL'),
-      'X-Token': env('FACTURANTIA_TOKEN'),
-      'X-Empresa-Nombre': env('FACTURANTIA_EMPRESA'),
-      'X-Empresa-Ejercicio': year,
-      'X-Accion': env('FACTURANTIA_ACCION', 'emitir'),
-    },
-    body: buildXml(o),
-  });
-  const text = await res.text();
+// Error con resultado incierto (timeout, corte de red, error 5xx): la factura pudo emitirse. No se reintenta a ciegas.
+export class Uncertain extends Error {}
+
+export async function emitInvoice(o: InvoiceInput, timeoutMs = Number(env('FACTURANTIA_TIMEOUT_MS', '30000'))) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res: Response, text: string;
+  try {
+    res = await fetch(env('FACTURANTIA_API_URL', 'https://www.facturantia.com/API/proformas_receptor.php'), {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'Content-Type': 'application/xml',
+        'X-Usuario-Email': env('FACTURANTIA_EMAIL'),
+        'X-Token': env('FACTURANTIA_TOKEN'),
+        'X-Empresa-Nombre': env('FACTURANTIA_EMPRESA'),
+        'X-Empresa-Ejercicio': o.ejercicio,
+        'X-Accion': 'emitir',
+      },
+      body: buildXml(o),
+    });
+    text = await res.text();
+  } catch (e) {
+    throw new Uncertain('sin respuesta de Facturantia: ' + String((e as Error).message || e));
+  } finally { clearTimeout(t); }
+  if (res.status >= 500) throw new Uncertain(`Facturantia respondió ${res.status}`);
   let data: Record<string, any> = {};
-  try { data = JSON.parse(text); } catch { /* respuesta no JSON */ }
+  try { data = JSON.parse(text); } catch { throw new Uncertain('respuesta no válida de Facturantia: ' + text.slice(0, 200)); }
   if (!res.ok || data.estado_envio_facturantia !== 'CORRECTO') {
     throw new Error(String(data.mensaje_error || data.mensaje_atencion || text || res.status).slice(0, 500));
   }
-  const number = data.numeros_facturas?.[o.externalId] ?? Object.values(data.numeros_facturas ?? {})[0] ?? null;
-  const qr = data.enlaces_qr?.[o.externalId] ?? Object.values(data.enlaces_qr ?? {})[0] ?? null;
-  return { number: number as string | null, qr: qr as string | null, url: env('FACTURANTIA_USER_ID') ? pdfLink(o.externalId, o.billing.bill_doc, year) : null };
+  const number = data.numeros_facturas?.[o.externalId] ?? null;
+  const qr = data.enlaces_qr?.[o.externalId] ?? null;
+  if (!number) throw new Uncertain('Facturantia no devolvió número para ' + o.externalId);
+  return { number: number as string, qr: qr as string | null, status: res.status };
 }

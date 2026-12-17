@@ -1,6 +1,6 @@
 // Acciones del panel que necesitan la clave de servicio: borrar usuarios, reintentar facturas, crear usuarios.
 import { admin, caller, json, preflight } from '../_shared/util.ts';
-import { invoice } from '../_shared/fulfill.ts';
+import { issueInvoice } from '../_shared/invoicing.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
 
 Deno.serve(async (req) => {
@@ -33,13 +33,9 @@ Deno.serve(async (req) => {
         return json({ ok: true, id: data.user.id });
       }
       case 'retry_invoice': {
-        const { data: o } = await db.from('orders').select('*').eq('id', body.id).single();
-        if (!o || o.status !== 'paid') return json({ error: 'pedido' }, 400);
-        if (o.invoice_number) return json({ ok: true, number: o.invoice_number });
-        if (body.billing) { o.billing = { ...o.billing, ...body.billing }; await db.from('orders').update({ billing: o.billing }).eq('id', o.id); }
-        await invoice(db, o);
-        const { data: after } = await db.from('orders').select('invoice_number, invoice_error').eq('id', o.id).single();
-        return json({ ok: !!after?.invoice_number, ...after });
+        // Reintento manual desde el panel. Nunca reemite una factura emitida o incierta (lo impide invoice_claim).
+        const r = await issueInvoice(db, body.id, { manual: true });
+        return json({ ok: r.status === 'emitida', ...r });
       }
       case 'test_email': {
         const ok = await sendMail(db, 'prueba', me.email, 'Prueba de correo de tvshow.es', layout('Prueba de correo', '<p>Si lees esto, el envío de correos funciona.</p>'));

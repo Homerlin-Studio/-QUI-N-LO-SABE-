@@ -3,12 +3,14 @@
 // gratuito se acerca a lo que permitiría un buen uso del juego.
 import { admin, env, getSetting, json } from '../_shared/util.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
+import { reconcile } from '../_shared/reconcile.ts';
 
 Deno.serve(async (req) => {
   if (!env('CRON_SECRET') || req.headers.get('x-cron-secret') !== env('CRON_SECRET')) return json({ error: 'no' }, 401);
   const db = admin();
   await db.from('tv_pairings').delete().lt('expires_at', new Date(Date.now() - 86400e3).toISOString());
 
+  const rec = await reconcile(db);
   const { data: u, error } = await db.rpc('_usage');
   if (error) return json({ error: error.message }, 500);
   const warn: string[] = [];
@@ -17,8 +19,11 @@ Deno.serve(async (req) => {
   if (u.mau > 0.8 * u.mau_limit) warn.push(`Usuarios activos del mes: ${u.mau} de ${u.mau_limit}.`);
   if (u.emails_today > 0.7 * u.emails_day_limit) warn.push(`Correos de hoy: unos ${u.emails_today} de ${u.emails_day_limit} diarios del plan gratuito de Resend. Si se pasa, los clientes no reciben el código para entrar.`);
   if (u.emails_month > 0.8 * u.emails_month_limit) warn.push(`Correos del mes: unos ${u.emails_month} de ${u.emails_month_limit}.`);
-  const { count: fails } = await db.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'paid').is('invoice_number', null);
-  if (fails) warn.push(`${fails} pedido(s) pagados sin factura emitida. Revísalos en el panel (Pedidos → Sin factura).`);
+  const { count: unsure } = await db.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'incierta');
+  if (unsure) warn.push(`${unsure} factura(s) con resultado incierto: compruébalas en Facturantia y resuélvelas en el panel (Facturas).`);
+  const { count: fails } = await db.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'error').gte('attempts', 5);
+  if (fails) warn.push(`${fails} factura(s) fallan tras 5 intentos. Revísalas en el panel (Facturas).`);
+  if (rec.errores.length) warn.push('Reconciliación: ' + rec.errores.slice(0, 5).join(' · '));
   if (!env('RESEND_API_KEY')) warn.push('Falta RESEND_API_KEY: no se envían correos.');
 
   const alerts = await getSetting<{ email?: string }>(db, 'alerts');
@@ -33,5 +38,5 @@ Deno.serve(async (req) => {
       if (sent) await db.from('alerts_sent').upsert({ key, sent_at: new Date().toISOString() });
     }
   }
-  return json({ ok: true, usage: u, warn, sent });
+  return json({ ok: true, usage: u, reconcile: rec, warn, sent });
 });

@@ -43,8 +43,6 @@ Supabase → *Edge Functions → Secrets → Add new secret*:
 | `FACTURANTIA_EMAIL` | el email de tu usuario de Facturantia |
 | `FACTURANTIA_TOKEN` | Facturantia → Cuenta → Permitir conexión vía API |
 | `FACTURANTIA_EMPRESA` | el nombre exacto de la empresa en Facturantia |
-| `FACTURANTIA_USER_ID` | tu id de usuario (el `auid` del enlace al PDF), para el enlace de descarga |
-| `FACTURANTIA_SERIE` | opcional, serie de facturas (por defecto `TVS2026/`) |
 | `RESEND_API_KEY` | resend.com → API Keys |
 | `MAIL_FROM` | `¿Quién lo sabe? <hola@tvshow.es>` |
 
@@ -61,6 +59,21 @@ Los métodos de pago (tarjeta, Google Pay, Apple Pay, Link…) se activan o desa
 ## 6. Abrir la tienda
 Entra en `/admin.html` con `info@homerlin.com` y la contraseña temporal (te pedirá cambiarla). En *Ajustes* revisa
 el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compruebas Resend.
+
+## Facturación (Facturantia / Verifactu)
+- Se configura en el panel → Ajustes → Facturación: emisión activada o no, **solo para administradores** (modo de prueba),
+  prefijo del identificador externo (por defecto `Q`; V, S y H están reservados para otras apps), **serie ordinaria y
+  rectificativa existentes** en Facturantia (la numeración la pone Facturantia, así que se respeta la secuencia actual),
+  AUID para el enlace al PDF, y altas en ROI y OSS.
+- Empieza desactivada. Cada cobro genera como mucho una factura ordinaria (`invoices`, índice único por referencia de pago),
+  con identificador `<prefijo>-<nº de pedido>`, copia de los datos fiscales y base/IVA/total en céntimos que cuadran con el cobro.
+- Estados: pendiente → emitiendo → emitida | error | **incierta**. Incierta = Facturantia no respondió (timeout, 5xx o corte):
+  puede que exista, así que nunca se reemite sola. Se comprueba en Facturantia y se resuelve en Panel → Facturas.
+- La revisión diaria reconcilia: pregunta a Stripe/PayPal por pedidos pendientes (webhooks perdidos), reintenta facturas en
+  error (máx. 5) y crea las que faltan en cobros ya pagados. Los pagos de Stripe de otras apps (sin `metadata.app = tvshow-quien`) se ignoran.
+- **Aún no activado**: ventas fuera de España (ROI, OSS, fuera de la UE), rectificativas y descarga del PDF desde el servidor.
+  Esas facturas quedan «pendientes» hasta tener la referencia (skill facturantia-verifactu).
+- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (25 comprobaciones).
 
 ## Cómo funciona
 - **Cuenta**: email + código de 6 cifras (sin contraseña, sin SMS). La sesión queda guardada en el móvil.

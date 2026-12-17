@@ -1,6 +1,9 @@
 // Crea el pago (Stripe Checkout o PayPal) para el usuario con sesión iniciada y devuelve la URL a la que ir.
-import { admin, billingMissing, BILLING_FIELDS, caller, currentPrice, env, getSetting, json, preflight, SITE } from '../_shared/util.ts';
+import { admin, billingMissing, BILLING_FIELDS, caller, currentPrice, env, getSetting, json, preflight, SITE, STRIPE_API } from '../_shared/util.ts';
 import { paypalCreate } from '../_shared/paypal.ts';
+
+// Marca de esta app en los pagos: si la cuenta de Stripe se comparte, el webhook ignora los pagos ajenos.
+const APP = 'tvshow-quien';
 
 Deno.serve(async (req) => {
   const pre = preflight(req); if (pre) return pre;
@@ -46,13 +49,15 @@ Deno.serve(async (req) => {
         customer_email: prof.email,
         client_reference_id: order.id,
         'metadata[order_id]': order.id,
+        'metadata[app]': APP,
+        'payment_intent_data[metadata][app]': APP,
         'payment_intent_data[metadata][order_id]': order.id,
         'payment_intent_data[description]': `${product} · pedido ${order.number}`,
         locale: 'es',
         success_url: `${back}?pago=ok&pedido=${order.id}`,
         cancel_url: `${back}?pago=cancelado`,
       });
-      const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      const r = await fetch(STRIPE_API() + '/v1/checkout/sessions', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + env('STRIPE_SECRET_KEY'), 'Content-Type': 'application/x-www-form-urlencoded' },
         body: f,

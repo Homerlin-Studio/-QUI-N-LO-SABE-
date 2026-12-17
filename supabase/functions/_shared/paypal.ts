@@ -54,3 +54,10 @@ export async function paypalCapture(paypalOrderId: string) {
   if (d.status !== 'COMPLETED' || !cap || cap.status !== 'COMPLETED') throw new Error('paypal no completado: ' + (cap?.status || d.status));
   return { orderId: (unit.custom_id || unit.reference_id) as string, cents: Math.round(parseFloat(cap.amount.value) * 100), captureId: cap.id as string };
 }
+
+// Estado de un pedido de PayPal (para la reconciliación).
+export async function paypalGet(paypalOrderId: string) {
+  const r = await fetch(`${base()}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`, { headers: { Authorization: 'Bearer ' + (await token()) } });
+  if (!r.ok) throw new Error('paypal get ' + r.status);
+  return await r.json();
+}

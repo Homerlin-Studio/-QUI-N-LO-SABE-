@@ -1,13 +1,14 @@
 // Cuando un pago se confirma: pedido pagado, licencia activa, factura en Facturantia y correo al cliente.
 // Es idempotente: si Stripe o PayPal avisan dos veces, no se duplica nada.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { configured, emitInvoice, type Billing } from './facturantia.ts';
+import { issueInvoice } from './invoicing.ts';
 import { button, layout, sendMail } from './mail.ts';
-import { env, esc, getSetting, SITE } from './util.ts';
+import { esc, SITE } from './util.ts';
 
 export async function fulfill(db: SupabaseClient, orderId: string, providerRef: string | null, paidCents: number | null) {
   const { data: order, error } = await db.from('orders').select('*').eq('id', orderId).maybeSingle();
   if (error || !order) throw new Error('pedido no encontrado: ' + orderId);
+  if (providerRef && order.provider_ref && order.provider_ref !== providerRef) throw new Error('referencia de pago distinta para el pedido ' + orderId);
   if (paidCents != null && paidCents < order.amount_cents) throw new Error(`importe pagado ${paidCents} menor que ${order.amount_cents}`);
 
   const firstTime = order.status !== 'paid';
@@ -23,31 +24,10 @@ export async function fulfill(db: SupabaseClient, orderId: string, providerRef: 
       { onConflict: 'user_id' });
     if (firstTime) await db.from('access_log').insert({ user_id: order.user_id, kind: 'compra', detail: `${order.provider} #${order.number}` });
   }
-  if (!order.invoice_number) await invoice(db, order);
+  // La factura va aparte: si falla, el cliente ya tiene su licencia y la factura queda para reintentar.
+  try { await issueInvoice(db, order.id); } catch (e) { console.error('factura', order.id, e); }
   if (firstTime) await receipt(db, orderId);
   return order;
-}
-
-export async function invoice(db: SupabaseClient, order: Record<string, any>) {
-  if (!configured()) { await db.from('orders').update({ invoice_error: 'Facturantia sin configurar' }).eq('id', order.id); return; }
-  const shop = await getSetting<{ productName?: string }>(db, 'shop');
-  const price = await getSetting<{ vatRate?: number }>(db, 'price');
-  try {
-    const r = await emitInvoice({
-      externalId: 'TVS-' + order.number,
-      totalCents: order.amount_cents,
-      vatRate: price.vatRate ?? 21,
-      concept: shop.productName || '¿Quién lo sabe? · Licencia de por vida',
-      billing: { ...(order.billing as Billing), email: order.email },
-      method: order.provider === 'paypal' ? env('FACTURANTIA_METODO_PAYPAL', 'tarjeta') : env('FACTURANTIA_METODO_STRIPE', 'tarjeta'),
-      date: new Date(order.paid_at || Date.now()),
-    });
-    await db.from('orders').update({ invoice_number: r.number, invoice_url: r.url, invoice_qr: r.qr, invoice_error: null, invoice_at: new Date().toISOString() }).eq('id', order.id);
-    order.invoice_number = r.number; order.invoice_url = r.url;
-  } catch (e) {
-    console.error('facturantia', e);
-    await db.from('orders').update({ invoice_error: String((e as Error).message || e).slice(0, 500) }).eq('id', order.id);
-  }
 }
 
 async function receipt(db: SupabaseClient, orderId: string) {

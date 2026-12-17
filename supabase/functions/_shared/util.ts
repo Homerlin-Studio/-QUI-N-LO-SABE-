@@ -47,3 +47,6 @@ export function billingMissing(p: Record<string, unknown>) {
 }
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+// Base de la API de Stripe (se puede cambiar solo para pruebas automáticas).
+export const STRIPE_API = () => env('STRIPE_API_BASE', 'https://api.stripe.com');

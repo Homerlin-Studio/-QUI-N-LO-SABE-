@@ -1,7 +1,7 @@
 // Aviso de Stripe cuando se completa un pago. Se comprueba la firma con STRIPE_WEBHOOK_SECRET.
 // En Stripe: Desarrolladores → Webhooks → añadir destino con esta URL y los eventos
 // checkout.session.completed y checkout.session.async_payment_succeeded.
-import { admin, env, json } from '../_shared/util.ts';
+import { admin, env, json, STRIPE_API } from '../_shared/util.ts';
 import { fulfill } from '../_shared/fulfill.ts';
 
 async function verify(payload: string, header: string, secret: string) {
@@ -23,15 +23,18 @@ Deno.serve(async (req) => {
   const s = ev.data?.object;
   try {
     const db = admin();
-    const orderId = s?.metadata?.order_id || s?.client_reference_id;
+    // Pagos de otras aplicaciones de la misma cuenta de Stripe: se ignoran (ni licencia ni factura).
+    if (ev.type.startsWith('checkout.session.') && s?.metadata?.app !== 'tvshow-quien') return json({ received: true, ignored: 'otra_app' });
+    const orderId = s?.metadata?.order_id;
     if (ev.type === 'checkout.session.completed' || ev.type === 'checkout.session.async_payment_succeeded') {
       if (s.payment_status === 'paid' && orderId) await fulfill(db, orderId, s.id, s.amount_total);
     } else if (ev.type === 'checkout.session.expired' || ev.type === 'checkout.session.async_payment_failed') {
       if (orderId) await db.from('orders').update({ status: ev.type.endsWith('expired') ? 'cancelled' : 'failed' }).eq('id', orderId).eq('status', 'pending');
     } else if (ev.type === 'charge.refunded') {
       const pi = s.payment_intent;
-      const r = await fetch('https://api.stripe.com/v1/checkout/sessions?payment_intent=' + encodeURIComponent(pi), { headers: { Authorization: 'Bearer ' + env('STRIPE_SECRET_KEY') } });
+      const r = await fetch(STRIPE_API() + '/v1/checkout/sessions?payment_intent=' + encodeURIComponent(pi), { headers: { Authorization: 'Bearer ' + env('STRIPE_SECRET_KEY') } });
       const sess = (await r.json()).data?.[0];
+      if (sess?.metadata?.app !== 'tvshow-quien') return json({ received: true, ignored: 'otra_app' });
       const oid = sess?.metadata?.order_id;
       if (oid && s.refunded) {
         const { data: o } = await db.from('orders').update({ status: 'refunded' }).eq('id', oid).select('user_id').single();
