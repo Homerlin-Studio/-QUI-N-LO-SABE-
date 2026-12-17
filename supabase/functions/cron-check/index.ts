@@ -1,13 +1,14 @@
-// Revisión diaria (la lanza GitHub Actions). Mantiene despierto el proyecto gratuito de Supabase
+// Revisión periódica (la lanza pg_cron cada hora desde la base de datos; también GitHub Actions si está configurado). Mantiene despierto el proyecto gratuito de Supabase
 // (se pausa tras 7 días sin actividad), limpia restos y avisa por correo si algún límite del plan
 // gratuito se acerca a lo que permitiría un buen uso del juego.
-import { admin, env, getSetting, json } from '../_shared/util.ts';
+import { admin, getSetting, json, secret } from '../_shared/util.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
 import { reconcile } from '../_shared/reconcile.ts';
 
 Deno.serve(async (req) => {
-  if (!env('CRON_SECRET') || req.headers.get('x-cron-secret') !== env('CRON_SECRET')) return json({ error: 'no' }, 401);
   const db = admin();
+  const cron = await secret('CRON_SECRET', db);
+  if (!cron || req.headers.get('x-cron-secret') !== cron) return json({ error: 'no' }, 401);
   await db.from('tv_pairings').delete().lt('expires_at', new Date(Date.now() - 86400e3).toISOString());
 
   const rec = await reconcile(db);
@@ -26,7 +27,7 @@ Deno.serve(async (req) => {
   const { count: rejected } = await db.from('invoices').select('id', { count: 'exact', head: true }).in('aeat_status', ['rechazada', 'aceptada_con_errores']).is('superseded_by', null);
   if (rejected) warn.push(`${rejected} factura(s) rechazadas o con errores en Hacienda: corrige los datos y reemítelas en el panel (Facturas).`);
   if (rec.errores.length) warn.push('Reconciliación: ' + rec.errores.slice(0, 5).join(' · '));
-  if (!env('RESEND_API_KEY')) warn.push('Falta RESEND_API_KEY: no se envían correos.');
+  if (!(await secret('RESEND_API_KEY', db))) warn.push('Falta RESEND_API_KEY: no se envían correos.');
 
   const alerts = await getSetting<{ email?: string }>(db, 'alerts');
   let sent = false;

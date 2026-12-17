@@ -14,6 +14,12 @@ ni en el código**: unas van a GitHub (para desplegar) y otras a Supabase (para 
 4. *Project Settings → API Keys*: copia la **Project URL** y la clave **publishable** (o «anon»). Son públicas:
    van en `config.js` (`supabaseUrl`, `supabaseKey`).
 
+## Secretos en la bóveda (Vault) y revisión automática
+Si un secreto no está en las variables de las funciones, se lee de *Vault* con el mismo nombre en minúsculas:
+`stripe_webhook_secret`, `cron_secret`, `resend_api_key`. La revisión (`cron-check`) la lanza **pg_cron cada hora**
+(minuto 7) desde la propia base de datos, con `project_url` (https://<ref>.supabase.co) y `cron_secret` de Vault.
+Si falta `project_url`, no se lanza nada. GitHub Actions ya no es imprescindible.
+
 ## 2. Secretos en GitHub (para desplegar)
 Repositorio → *Settings → Secrets and variables → Actions → New repository secret*:
 

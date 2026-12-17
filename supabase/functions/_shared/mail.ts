@@ -1,9 +1,9 @@
 // Correo con Resend (plan gratuito: 100 al día, 3.000 al mes). Se apunta cada envío para vigilar el límite.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { env, esc, SITE } from './util.ts';
+import { env, esc, secret, SITE } from './util.ts';
 
 export async function sendMail(db: SupabaseClient, kind: string, to: string, subject: string, html: string) {
-  const key = env('RESEND_API_KEY');
+  const key = await secret('RESEND_API_KEY', db);
   let ok = false;
   if (key) {
     const r = await fetch(env('RESEND_API_URL', 'https://api.resend.com/emails'), {

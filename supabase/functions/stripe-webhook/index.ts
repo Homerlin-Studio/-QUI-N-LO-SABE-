@@ -1,14 +1,14 @@
 // Aviso de Stripe cuando se completa un pago. Se comprueba la firma con STRIPE_WEBHOOK_SECRET.
 // En Stripe: Desarrolladores → Webhooks → añadir destino con esta URL y los eventos
 // checkout.session.completed y checkout.session.async_payment_succeeded.
-import { admin, env, json, STRIPE_API } from '../_shared/util.ts';
+import { admin, env, json, secret as getSecret, STRIPE_API } from '../_shared/util.ts';
 import { fulfill } from '../_shared/fulfill.ts';
 
 async function verify(payload: string, header: string, secret: string) {
   const parts = Object.fromEntries(header.split(',').map((p) => p.split('=') as [string, string]).filter((p) => p[0] !== 'v1'));
   const sigs = header.split(',').filter((p) => p.startsWith('v1=')).map((p) => p.slice(3));
   const t = parts.t;
-  if (!t || !sigs.length) return false;
+  if (!secret || !t || !sigs.length) return false;
   if (Math.abs(Date.now() / 1000 - Number(t)) > 600) return false;
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${payload}`)));
@@ -18,7 +18,7 @@ async function verify(payload: string, header: string, secret: string) {
 
 Deno.serve(async (req) => {
   const payload = await req.text();
-  if (!(await verify(payload, req.headers.get('stripe-signature') || '', env('STRIPE_WEBHOOK_SECRET')))) return json({ error: 'firma' }, 400);
+  if (!(await verify(payload, req.headers.get('stripe-signature') || '', await getSecret('STRIPE_WEBHOOK_SECRET')))) return json({ error: 'firma' }, 400);
   const ev = JSON.parse(payload);
   const s = ev.data?.object;
   try {

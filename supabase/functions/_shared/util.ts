@@ -34,6 +34,20 @@ export async function getSetting<T = Record<string, unknown>>(db: SupabaseClient
   return (data?.value ?? {}) as T;
 }
 
+// Secreto: primero la variable de entorno (Edge Function secrets); si está vacía, la bóveda de Supabase (Vault),
+// con el mismo nombre en minúsculas (p. ej. STRIPE_WEBHOOK_SECRET → stripe_webhook_secret). Solo en el servidor.
+const secretCache = new Map<string, string>();
+export async function secret(name: string, db: SupabaseClient = admin()): Promise<string> {
+  const e = env(name);
+  if (e) return e;
+  if (secretCache.has(name)) return secretCache.get(name)!;
+  const { data, error } = await db.rpc('server_secret', { p_name: name.toLowerCase() });
+  if (error) { console.error('server_secret', name, error.message); return ''; }
+  const v = String(data || '');
+  if (v) secretCache.set(name, v);
+  return v;
+}
+
 // Precio que se cobra ahora mismo, en céntimos (sale del panel de administración).
 export async function currentPrice(db: SupabaseClient) {
   const p = await getSetting<{ regular: number; offer: number; offerActive: boolean; currency: string; vatRate?: number }>(db, 'price');
