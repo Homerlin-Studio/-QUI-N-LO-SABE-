@@ -411,6 +411,7 @@
         karaState(prev);
         voiceState();
         buzzState();
+        risaState(prev);
         if (S.phase === 'humPlay' && S.hum) deadlineFor(S.hum.remain, 30000);
         if (S.phase === 'humPlay' && S.hum && S.hum.isHummer && (!prev || prev.phase !== 'humPlay')) buzz([100, 60, 100]);
         if (S.sense) { if (S.phase === 'sensePrep') deadlineFor(S.sense.remain, 20000); pulsoState(); if (S.phase === 'pulsoPlay' && S.pulso) deadlineFor(S.pulso.remain, 30000); }
@@ -419,6 +420,24 @@
       }
     });
     render();
+  }
+
+  // ---------- No te rías ----------
+  let risaBusy = false, risaFail = false;
+  function risaState(prev) {
+    const R = S.round === 14 && S.risa;
+    // Todos los móviles van cargando el detector al empezar el reto: cada uno hará de gracioso una vez.
+    if (S.round === 14 && S.phase === 'intro' && window.QLSRisa) QLSRisa.load().catch(() => {});
+    if (!prev || prev.phase !== S.phase) risaFail = false;
+    if (R && R.role === 'joker' && S.phase === 'risaTurn' && (!prev || prev.phase !== 'risaTurn')) buzz([100, 60, 100]);
+    if (R && S.phase === 'risaResult' && (!prev || prev.phase !== 'risaResult') && R.last && R.last.win === me().id) buzz([60, 40, 60]);
+    if (window.QLSRisa) QLSRisa.update(S, send);
+  }
+  const me = () => S.me;
+  function risaCam() {
+    if (risaBusy || !window.QLSRisa || !S || !S.risa) return;
+    risaBusy = true; risaFail = false; render();
+    QLSRisa.begin(S.risa.take, send, S.risa.self).then((ok) => { risaBusy = false; risaFail = !ok; if (ok) QLSRisa.update(S, send); lastHtml = ''; render(); });
   }
 
   // ---------- Piezas ----------
@@ -643,6 +662,22 @@
       else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
       else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: se queda quieta</p></section>'; }
       else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
+    } else if (ph.startsWith('risa') && S.risa) {
+      const Rr = S.risa, jn = esc(Rr.joker ? Rr.joker.name : ''), vn = esc(Rr.victim ? Rr.victim.name : '');
+      if (ph === 'risaResult') {
+        const L = Rr.last || {};
+        body = wait(L.laughed == null ? 'Sin cámara' : L.laughed ? '¡Se ha reído!' : '¡Ha aguantado!', L.win === me.id ? '¡Ganas ' + L.pts + ' puntos!' : 'Mira la tele…');
+      } else if (Rr.role === 'joker') {
+        if (ph === 'risaTurn') body = '<section class="block center"><div class="kicker">No te rías</div><h2 class="huge">¡Te toca hacer reír a ' + vn + '!</h2><p>Vas a apuntar la cámara de atrás de tu móvil a su cara. Busca un sitio con buena luz.</p></section>';
+        else if (ph === 'risaPrep' && !(window.QLSRisa && QLSRisa.active())) body = '<section class="block center"><div class="kicker">No te rías</div><h2 class="huge">Activa la cámara</h2>' +
+          (risaFail ? '<p class="warn-t">No he podido abrir la cámara. Revisa el permiso y prueba otra vez.</p>' : '') +
+          '<button class="big go" data-risacam="1"' + (risaBusy ? ' disabled' : '') + '>' + (risaBusy ? 'Preparando la cámara…' : '📷 Activar cámara') + '</button>' +
+          '<p class="muted">Apunta a la cara de ' + vn + ', de frente y con buena luz. La imagen solo se ve en la tele: no se guarda en ningún sitio.</p></section>';
+        else body = wait('¡Haz reír a ' + vn + '!', 'Apunta la cámara a su cara.');
+      } else if (Rr.role === 'victim') {
+        body = ph === 'risaTurn' || ph === 'risaPrep' ? wait('😐 ¡Que no te hagan reír!', jn + ' va a apuntarte con su cámara. Ponte de frente y con buena luz.')
+          : '<section class="block center"><div class="kicker">No te rías</div><div class="medal-big">😐</div><h2 class="huge">¡Aguanta serio!</h2><p>Mira a ' + jn + ' y no sonrías.</p></section>';
+      } else body = wait('Mira la tele', jn + ' intenta hacer reír a ' + vn + '.');
     } else if (ph === 'ladder') {
       body = '<section class="block center"><div class="kicker">La final</div><h2 class="huge">Peldaño ' + me.step + ' de 10</h2>' +
         '<ol class="mini-rank">' + S.ranking.map((p) => '<li style="--pc:' + p.color + '"' + (p.id === me.id ? ' class="me-row"' : '') + '><span class="dot"></span>' + esc(p.name) + '<b>' + p.step + '/10</b></li>').join('') + '</ol></section>';
@@ -698,6 +733,7 @@
     else if (d.cmd) send({ t: 'cmd', c: d.cmd });
     else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
     else if (d.sense) { sensorsOn().then((ok) => send({ t: 'senseReady', ok })); }
+    else if (d.risacam) risaCam();
     else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.nomic) send({ t: 'karaReady', ok: false });

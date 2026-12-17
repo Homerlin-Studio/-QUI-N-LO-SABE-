@@ -184,6 +184,7 @@
       const c = B.cells[m.i]; if (c && !c.used) { G.onEnd = null; A.sfx('select'); boardPicked(m.i); }
     }
     else if (m.t === 'swap' && G.phase === 'swapPick' && !G.paused && B && p.id === B.chooser) { G.onEnd = null; doSwap(m.target); }
+    else if (m.t && m.t.startsWith('risa')) risaMessage(p, m);
     else if (K && p.id === K.singer) karaMessage(m);
   }
 
@@ -210,7 +211,7 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { risaPrep: 'vote', risaPlay: 'think', micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
@@ -222,6 +223,9 @@
     else if (phase === 'notaShow' || phase === 'ascShow') { A.music(null); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'notaResult' || phase === 'ascResult') { A.music(null); A.sfx('win'); }
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
+    else if (phase === 'risaTurn') { A.music(null); A.sfx('intro'); }
+    else if (phase === 'risaCount') { A.music(null); A.sfx('tick'); }
+    else if (phase === 'risaResult') { A.music(null); A.sfx(G.risa && G.risa.last && G.risa.last.laughed == null ? 'wrong' : 'win'); }
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
     else if (phase === 'buzzWinner' || phase === 'statWinner') { A.music(null); A.sfx('win'); }
     else if (phase === 'statFreeze') { A.music(null); A.sfx('freeze'); }
@@ -324,6 +328,7 @@
     if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
+    G.risa = null;
     G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
     setPhase('intro', G.howOn && ROUNDS[r].how ? 11000 : 5000, roundStep);
   }
@@ -340,6 +345,7 @@
     else if (r === 7) buzzNext();
     else if (r === 8 || r === 9) senseNext();
     else if (r === 10) humStart();
+    else if (r === 14) risaStart();
     else if (VOICE.includes(r)) micNext();
     else ladderNext();
   }
@@ -1036,12 +1042,81 @@
     const max = Math.max(0, ...online().map((p) => p.score));
     G.ladder = {};
     G.players.forEach((p) => { G.ladder[p.id] = max > 0 ? Math.round(3 * p.score / max) : 0; });
-    G.ladderStart = Object.assign({}, G.ladder);
+    G.ladderStart = Object.assign({}, G.ladder); G.ladderShown = null;
   }
   function ladderNext() {
     if (online().some((p) => G.ladder[p.id] >= 10) || G.qIndex >= 15) return roundEnd();
     if (G.qIndex === 0 && G.phase === 'intro') return setPhase('ladder', 6000, ladderNext);
     prepare(deck.take(), null); askQuestion();
+  }
+
+  // ---------- No te rías ----------
+  // Por parejas: el gracioso apunta la cámara trasera de su móvil a la cara de la víctima.
+  // El móvil del gracioso detecta la sonrisa (todo en el propio móvil) y manda a la tele
+  // el nivel de sonrisa y fotos pequeñas; ninguna imagen se guarda.
+  // Cada concursante es víctima una vez; le intenta hacer reír el siguiente del orden.
+  const RISA_PLAY = 25000, RISA_PTS = 200;
+  function risaStart() {
+    const ids = online().slice().sort((a, b) => a.score - b.score).map((p) => p.id);
+    const pairs = ids.map((v, k) => ({ j: ids[(k + 1) % ids.length], v }));
+    G.risa = { pairs, i: -1, cur: null, ready: false, lvl: 0, face: false, pic: null, take: 0, last: null };
+    risaNext();
+  }
+  function risaNext() {
+    const Rz = G.risa;
+    Rz.i++;
+    while (Rz.i < Rz.pairs.length) {
+      const pr = Rz.pairs[Rz.i], j = byId(pr.j), v = byId(pr.v);
+      if (j && j.online && v && v.online) break;
+      Rz.i++;
+    }
+    if (Rz.i >= Rz.pairs.length) { G.risa.cur = null; return roundEnd(); }
+    Rz.cur = Rz.pairs[Rz.i]; Rz.ready = false; Rz.lvl = 0; Rz.face = false; Rz.pic = null; Rz.last = null; Rz.take++;
+    setPhase('risaTurn', 6000, () => setPhase('risaPrep', 40000, () => risaResult(null)));
+  }
+  function risaMessage(p, m) {
+    const Rz = G.risa;
+    if (!Rz || !Rz.cur || p.id !== Rz.cur.j || m.take !== Rz.take) return;
+    if (m.pic) { const pic = okPic(m.pic); if (pic) { Rz.pic = pic; const im = document.getElementById('risaImg'); if (im) { im.src = pic; im.hidden = false; } } }
+    if (m.t === 'risaReady' && G.phase === 'risaPrep' && !G.paused) {
+      Rz.ready = true; G.onEnd = null; A.sfx('select');
+      setPhase('risaCount', 3500, () => { Rz.t0 = Date.now(); setPhase('risaPlay', RISA_PLAY, () => risaResult(false)); });
+    } else if (m.t === 'risaLvl') {
+      Rz.lvl = Math.max(0, Math.min(1, Number(m.v) || 0)); Rz.face = !!m.face;
+      const el = document.getElementById('risaMeter'); if (el) el.style.height = Math.round(Rz.lvl * 100) + '%';
+      const fe = document.getElementById('risaFace'); if (fe) fe.classList.toggle('lost', !Rz.face);
+    } else if (m.t === 'risaLaugh' && G.phase === 'risaPlay' && !G.paused) {
+      G.onEnd = null; risaResult(true);
+    }
+  }
+  // laughed: true = se ha reído (gana el gracioso), false = aguantó (gana la víctima), null = sin cámara.
+  function risaResult(laughed) {
+    const Rz = G.risa, j = byId(Rz.cur.j), v = byId(Rz.cur.v);
+    const win = laughed == null ? null : laughed ? j : v;
+    if (win) { win.score += RISA_PTS; win.last = { delta: RISA_PTS }; }
+    Rz.last = { laughed, win: win ? win.id : null, secs: laughed ? (Date.now() - Rz.t0) / 1000 : null };
+    G.anyRight = !!laughed;
+    setPhase('risaResult', 6500, risaNext);
+  }
+  function renderRisa(ph) {
+    const Rz = G.risa, j = byId(Rz.cur.j) || { name: '?', color: '#fff' }, v = byId(Rz.cur.v) || { name: '?', color: '#fff' };
+    const nm = (p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>';
+    const vs = '<div class="risa-vs"><div class="risa-p">' + avatar(j) + '<small>Hace reír</small><b style="color:' + j.color + '">' + esc(j.name) + '</b></div><div class="risa-x">🤡</div>' +
+      '<div class="risa-p">' + avatar(v) + '<small>No se ríe</small><b style="color:' + v.color + '">' + esc(v.name) + '</b></div></div>';
+    if (ph === 'risaTurn') return topbar() + '<div class="center-stage">' + vs + '<p class="stat-sub">' + nm(j) + ' tiene 25 segundos para hacer reír a ' + nm(v) + '.</p></div>' + atriles(ph);
+    if (ph === 'risaPrep') return topbar() + '<div class="center-stage">' + vs + '<p class="stat-sub">' + nm(j) + ': pulsa <b>Activar cámara</b> en tu móvil y apunta a la cara de ' + nm(v) + '.<br>💡 Mejor con buena luz y de frente.</p>' + timerBar() + '</div>' + atriles(ph);
+    const shot = '<div class="risa-shot' + (ph === 'risaResult' && Rz.last && Rz.last.laughed ? ' laughed' : '') + '"><img id="risaImg" alt=""' + (Rz.pic ? ' src="' + Rz.pic + '"' : ' hidden') + '><span class="risa-ph">😐</span>' +
+      '<span id="risaFace" class="risa-face' + (Rz.face ? '' : ' lost') + '">No veo la cara</span></div>';
+    if (ph === 'risaResult') {
+      const L = Rz.last || {}, w = byId(L.win);
+      const word = L.laughed == null ? 'Sin cámara' : L.laughed ? '¡Se ha reído!' : '¡Ha aguantado!';
+      const sub = L.laughed == null ? 'No se ha podido activar la cámara. Pasamos al siguiente turno.' : (w ? nm(w) + ' gana ' + RISA_PTS + ' puntos' : '') + (L.laughed ? ' · a los ' + L.secs.toFixed(1).replace('.', ',') + ' s' : '');
+      return topbar() + '<div class="risa-play res">' + shot + '<div class="risa-side"><div class="stat-word ' + (L.laughed ? 'dance' : 'freeze') + '">' + word + '</div><p class="stat-sub">' + sub + '</p></div></div>' + atriles(ph);
+    }
+    const head = ph === 'risaCount' ? '¡Cara seria, ' + nm(v) + '!' : nm(j) + ' intenta hacer reír a ' + nm(v);
+    return topbar() + '<div class="pulso-head">' + head + '</div><div class="risa-play">' + shot +
+      '<div class="risa-side"><div class="risa-meter-lab">Risómetro</div><div class="risa-meter"><i id="risaMeter" style="height:' + Math.round(Rz.lvl * 100) + '%"></i></div>' +
+      (ph === 'risaPlay' ? '<div class="risa-time" data-secs="phase"></div>' : '<div class="risa-time">3, 2, 1…</div>') + '</div></div>' + atriles(ph);
   }
 
   // ---------- Lo que ve cada móvil ----------
@@ -1098,6 +1173,12 @@
       v.nota = { playing: p.id === N.cur, inGame: N.players.includes(p.id), turn: cp ? cp.name : '', mySecs: N.res[p.id], take: N.take, target: N.target, remain: remaining() };
       if (G.phase === 'notaSing' && !G.paused) Object.assign(v.nota, { startIn: N.t0 - Date.now(), max: NOTA_MAX, done: N.res[p.id] != null });
       if (G.phase === 'notaResult') { const i = N.rank.findIndex((r) => r.id === p.id); v.nota.res = i >= 0 ? Object.assign({ pos: i + 1 }, N.rank[i]) : null; }
+    }
+    const Rz = G.risa;
+    if (Rz && G.round === 14 && Rz.cur) {
+      const j = byId(Rz.cur.j), vv = byId(Rz.cur.v);
+      v.risa = { role: p.id === Rz.cur.j ? 'joker' : p.id === Rz.cur.v ? 'victim' : 'watch', joker: mini(j), victim: mini(vv), take: Rz.take, remain: remaining(), self: Rz.cur.j === Rz.cur.v };
+      if (G.phase === 'risaResult' && Rz.last) v.risa.last = { laughed: Rz.last.laughed, win: Rz.last.win, pts: RISA_PTS };
     }
     const S2 = G.asc;
     if (S2 && G.round === 13) {
@@ -1260,6 +1341,7 @@
     else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
     else if (G.round === 10 && G.hum) info = 'Turno ' + Math.min(G.hum.i + 1, G.hum.order.length) + ' de ' + G.hum.order.length;
     else if (G.round === 11 && G.eco) info = 'Turno ' + Math.min(G.eco.i + 1, G.eco.order.length) + ' de ' + G.eco.order.length + (G.eco.cur ? ' · Melodía de ' + G.eco.n + ' notas' : '');
+    else if (G.round === 14 && G.risa) info = 'Turno ' + Math.min(G.risa.i + 1, G.risa.pairs.length) + ' de ' + G.risa.pairs.length;
     else if (G.round === 13 && G.asc) info = 'Turno ' + Math.min(G.asc.i + 1, G.asc.order.length) + ' de ' + G.asc.order.length;
     else if (G.round === 12 && G.nota) info = 'Turno ' + Math.min(G.nota.i + 1, G.nota.order.length) + ' de ' + G.nota.order.length;
     else if (G.round === 6 && G.kara) info = 'Cantante ' + G.kara.done.length + ' de ' + (G.kara.done.length + online().filter((p) => !G.kara.done.includes(p.id)).length);
@@ -1411,7 +1493,7 @@
     const sum = n ? 'Con <b>' + n + '</b> concursante' + (n === 1 ? '' : 's') + ' se jugarán <b>' + list.length + '</b> retos.' :
       'Se jugarán <b>' + G.plan.filter((x) => x.on).length + '</b> retos (los marcados «3 o más» se saltan si jugáis 2).';
     return '<div class="cfg"><header class="cfg-head"><h1>Configura tu concurso</h1><p>Elige qué retos entran y en qué orden. La partida seguirá exactamente esta lista.</p></header>' +
-      '<ol class="cfg-list">' + rows + '</ol>' +
+      '<ol class="cfg-list" style="grid-template-rows:repeat(' + Math.ceil(G.plan.length / 2) + ',1fr)">' + rows + '</ol>' +
       '<footer class="cfg-foot"><p class="cfg-sum">' + sum + '</p><div class="tv-buttons">' + btn('cfgdone', 'Listo', 0, true) + btn('cfgall', 'Todos dentro', 1) +
       btn('cfgq', 'Solo preguntas', 2) + btn('cfgreset', 'Orden original', 3) + '</div></footer></div>';
   }
@@ -1546,6 +1628,8 @@
       h = renderNota(ph);
     } else if (ph.startsWith('asc')) {
       h = renderAsc(ph);
+    } else if (ph.startsWith('risa')) {
+      h = renderRisa(ph);
     } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal') {
       h = renderBuzz(ph);
     } else if (ph === 'buzzWinner') {
@@ -1576,13 +1660,19 @@
         '<div class="kara-stars">' + Array.from({ length: 5 }, (_, k) => '<i' + (k < stars ? ' class="on"' : '') + '>★</i>').join('') + '</div>' +
         '<div class="kara-score">+' + K.score + '</div><p>' + word + (K.pct != null && !K.nomic ? ' · afinación ' + Math.round(K.pct * 100) + ' %' : '') + '</p></div>' + atriles('scores');
     } else if (ph === 'ladder') {
+      // La final: una torre de luz por concursante. Cada acierto enciende un bloque y su avatar sube.
       const ps = G.players.filter((p) => p.online || (G.ladder[p.id] || 0) > 0);
-      h = topbar() + '<div class="ladder"><div class="rungs">' + Array.from({ length: 10 }, (_, k) => '<div class="rung"><span>' + (10 - k) + '</span></div>').join('') + '</div>' +
-        '<div class="climbers">' + ps.map((p) => {
-          const s = G.ladder[p.id] || 0;
-          return '<div class="climber" style="--pc:' + p.color + ';--s:' + s + '"><div class="token">' + (p.pic ? '<img src="' + p.pic + '" alt="">' : esc(p.name.slice(0, 1).toUpperCase())) + '</div><div class="cname">' + esc(p.name) + '</div></div>';
-        }).join('') + '</div><div class="goal">Meta</div></div>' +
-        (G.qIndex === 0 ? '<div class="ladder-note">Salida según los puntos: el líder empieza en el peldaño 3.</div>' : '');
+      const prev = G.ladderShown || G.ladderStart || {}, top = Math.max(0, ...ps.map((p) => G.ladder[p.id] || 0));
+      h = topbar() + '<div class="tower-stage"><div class="tw-goal"><span>🏆</span><b>Meta</b><span>🏆</span></div><div class="tw-scale">' +
+        Array.from({ length: 10 }, (_, k) => '<i>' + (10 - k) + '</i>').join('') + '</div><div class="towers n' + ps.length + '">' + ps.map((p) => {
+          const st = G.ladder[p.id] || 0, was = Math.min(st, prev[p.id] != null ? prev[p.id] : st), lead = st > 0 && st === top;
+          return '<div class="tower' + (lead ? ' lead' : '') + '" style="--pc:' + p.color + ';--s:' + st + ';--from:' + was + '">' +
+            '<div class="tw-col">' + Array.from({ length: 10 }, (_, k) => '<i class="' + (k < st ? 'on' : '') + (k >= was && k < st ? ' new' : '') + '" style="--k:' + k + '"></i>').join('') +
+            '<div class="tw-ava">' + (lead ? '<span class="tw-crown">👑</span>' : '') + avatar(p) + '<span class="tw-step">' + st + '</span></div></div>' +
+            '<div class="tw-name">' + esc(p.name) + '</div></div>';
+        }).join('') + '</div></div>' +
+        (G.qIndex === 0 ? '<div class="ladder-note">Salida según los puntos: el líder empieza en el bloque 3.</div>' : '');
+      G.ladderShown = Object.assign({}, G.ladder);
     } else if (ph === 'final') {
       h = ceremony();
     } else if (ph === 'scores') {
@@ -1685,6 +1775,7 @@
       el.style.width = (frac * 100).toFixed(1) + '%';
       el.parentElement.classList.toggle('hurry', frac < 0.3);
     });
+    stage.querySelectorAll('[data-secs]').forEach((el) => { el.textContent = Math.ceil(remaining() / 1000); el.classList.toggle('hurry', remaining() < 6000); });
     stage.querySelectorAll('[data-open]').forEach((el) => {
       const at = G.cur && G.cur.open && G.cur.open[el.dataset.open];
       const left = at ? at - (G.paused && G.cur.pausedAt ? G.cur.pausedAt : Date.now()) : 0;

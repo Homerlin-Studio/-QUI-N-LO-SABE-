@@ -1,0 +1,137 @@
+// «No te rías» en el móvil del gracioso: cámara + detector de sonrisa.
+// El detector (MediaPipe Face Landmarker, en vendor/mediapipe) funciona dentro del navegador del
+// móvil: la imagen no sale hacia ningún servidor. Solo viajan a la tele de la partida el nivel de
+// sonrisa y fotos pequeñas (240x180) para que todos vean la cara de la víctima.
+// La cámara vive en una capa propia fuera de #app, para que los repintados no la corten.
+window.QLSRisa = (function () {
+  const BASE = new URL('vendor/mediapipe/', location.href).href;
+  let lm = null, loading = null, stream = null, facing = 'environment', raf = 0, lastDet = 0;
+  let take = null, send = null, phase = '', paused = false, deadline = 0;
+  let face = false, smile = 0, faceSince = 0, base = [], thr = 0.5, over = 0, laughed = null;
+  let lastLvl = 0, lastPic = 0, lastReady = 0, lastLaugh = 0;
+
+  // ---------- Capa de la cámara ----------
+  const box = document.createElement('div');
+  box.className = 'risa-cam'; box.hidden = true;
+  box.innerHTML = '<div class="rc-top"><b id="rcTitle"></b><span id="rcTime"></span></div>' +
+    '<div class="rc-view"><video playsinline muted autoplay></video><div class="rc-face" id="rcFace">Buscando la cara…</div></div>' +
+    '<div class="rc-meter"><i id="rcLvl"></i><span></span></div><p class="rc-msg" id="rcMsg"></p>' +
+    '<div class="rc-btns"><button type="button" id="rcFlip">🔄 Cambiar cámara</button></div>';
+  document.body.appendChild(box);
+  const video = box.querySelector('video'), $ = (id) => document.getElementById(id);
+  const cv = document.createElement('canvas'); cv.width = 240; cv.height = 180;
+  $('rcFlip').addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; camOn().catch(() => {}); });
+
+  // ---------- Detector ----------
+  function load() {
+    if (loading) return loading;
+    loading = (async () => {
+      const V = await import(BASE + 'vision_bundle.mjs');
+      const files = await V.FilesetResolver.forVisionTasks(BASE.replace(/\/$/, ''));
+      const opts = (delegate) => ({ baseOptions: { modelAssetPath: BASE + 'face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
+      try { lm = await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
+      catch (e) { lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+      return lm;
+    })();
+    loading.catch(() => { loading = null; });
+    return loading;
+  }
+  async function camOn() {
+    camOff();
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    video.srcObject = stream;
+    video.classList.toggle('mirror', facing === 'user');
+    try { await video.play(); } catch (e) {}
+  }
+  function camOff() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+
+  // Arranca cámara + detector (tras el toque en «Activar cámara»). Devuelve true si todo va.
+  async function begin(t, sender, selfie) {
+    take = t; send = sender; facing = selfie ? 'user' : 'environment';
+    base = []; laughed = null; over = 0; faceSince = 0;
+    try {
+      await Promise.all([camOn(), load()]);
+    } catch (e) { stop(); return false; }
+    box.hidden = false;
+    if (!raf) raf = requestAnimationFrame(loop);
+    return true;
+  }
+  function stop() {
+    take = null; camOff(); box.hidden = true;
+    if (raf) cancelAnimationFrame(raf); raf = 0;
+  }
+  const active = () => take != null && !box.hidden;
+
+  function score(cats) {
+    const g = (n) => { const c = cats.find((x) => x.categoryName === n); return c ? c.score : 0; };
+    // Sonrisa (comisuras arriba); la boca abierta solo suma si además hay sonrisa (carcajada).
+    const s = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2;
+    return Math.min(1, s + (s > 0.25 ? g('jawOpen') * 0.25 : 0));
+  }
+  function loop(now) {
+    raf = requestAnimationFrame(loop);
+    if (!lm || !stream || video.readyState < 2 || now - lastDet < 70) return;
+    lastDet = now;
+    let r = null;
+    try { r = lm.detectForVideo(video, now); } catch (e) { return; }
+    const cats = r && r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
+    face = !!cats;
+    smile = cats ? score(cats) : 0;
+    if (face && !faceSince) faceSince = Date.now(); if (!face) faceSince = 0;
+    tick();
+  }
+
+  function snap() {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (!w || !h) return null;
+    const k = Math.max(cv.width / w, cv.height / h), sw = cv.width / k, sh = cv.height / k;
+    const x = cv.getContext('2d');
+    x.drawImage(video, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+    try { return cv.toDataURL('image/jpeg', 0.6); } catch (e) { return null; }
+  }
+
+  function tick() {
+    const now = Date.now();
+    const faceEl = $('rcFace');
+    faceEl.textContent = face ? '✓ Cara detectada' : 'No veo la cara: apunta de frente';
+    faceEl.classList.toggle('ok', face);
+    if (paused || !send) return;
+    if (phase === 'risaPrep' && faceSince && now - faceSince > 800 && now - lastReady > 1000) { lastReady = now; send({ t: 'risaReady', take }); }
+    if (phase === 'risaCount' && face) base.push(smile);
+    if (phase === 'risaPlay') {
+      if (!thr || base.length) {
+        const b = base.length ? base.slice().sort((a, c) => a - c)[Math.floor(base.length / 2)] : 0.1;
+        thr = Math.max(0.45, Math.min(0.75, b + 0.3)); base = [];
+      }
+      if (laughed == null) {
+        over = face && smile >= thr ? (over || now) : 0;
+        if (over && now - over >= 350) laughed = snap() || '';
+      }
+      if (laughed != null && now - lastLaugh > 500) { lastLaugh = now; send({ t: 'risaLaugh', take, pic: laughed || undefined }); }
+    }
+    if ((phase === 'risaPlay' || phase === 'risaCount') && now - lastLvl > 200) {
+      lastLvl = now;
+      const m = { t: 'risaLvl', take, v: Math.min(1, smile / (thr || 0.5) * 0.6), face };
+      if (now - lastPic > 400) { lastPic = now; const p = snap(); if (p && p.length < 58000) m.pic = p; }
+      send(m);
+    }
+    $('rcLvl').style.width = Math.round(Math.min(1, smile / (thr || 0.5) * 0.6) * 100) + '%';
+    const left = Math.max(0, deadline - now);
+    $('rcTime').textContent = phase === 'risaPlay' ? Math.ceil(left / 1000) + ' s' : '';
+  }
+
+  // Llamado por phone.js con cada estado de la tele.
+  function update(S, sender) {
+    const R = S && S.round === 14 && S.risa;
+    if (!R || R.role !== 'joker' || !['risaPrep', 'risaCount', 'risaPlay'].includes(S.phase) || (take != null && take !== R.take)) { if (take != null) stop(); return; }
+    send = sender; phase = S.phase; paused = !!S.paused;
+    if (S.phase === 'risaPlay') deadline = Date.now() + (R.remain || 0);
+    if (S.phase === 'risaCount') { thr = 0; }
+    const v = R.victim ? R.victim.name : '';
+    $('rcTitle').textContent = S.phase === 'risaPlay' ? '¡Haz reír a ' + v + '!' : S.phase === 'risaCount' ? '¡Prepárate!' : 'Apunta a la cara de ' + v;
+    $('rcMsg').textContent = S.phase === 'risaPrep' ? (face ? 'Perfecto, mantén la cara en el centro…' : 'Que se vea toda su cara, de frente y con luz.')
+      : S.phase === 'risaCount' ? v + ': ¡cara seria!' : 'Que no salga de la imagen. Si sonríe, ¡ganas!';
+  }
+
+  return { load, begin, stop, update, active, get take() { return take; } };
+})();

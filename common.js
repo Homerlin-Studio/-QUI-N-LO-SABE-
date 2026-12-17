@@ -24,13 +24,14 @@ window.QLS = {
     11: { kind: 'voz', min: 1, name: 'El eco', rule: 'Por turnos. La tele toca una melodía de 3 notas y la repites cantando nota a nota, con el móvil cerca de la boca: cada nota se marca en verde o en rojo. Si las aciertas todas, una nota más; si fallas alguna, se acaba tu turno. Ranking final: quien llegue más lejos gana 300.', how: [['👂', 'Escucha la melodía'], ['🎤', 'Cántala nota a nota'], ['🟢', 'Todas verdes: una más']] },
     12: { kind: 'voz', min: 1, name: 'Aguanta la nota', rule: 'Por turnos. Suena una nota: cántala y mantenla sin desafinar todo lo que puedas. Da igual la octava. Ranking final: quien más aguante gana 300.', how: [['👂', 'Escucha la nota'], ['🎤', 'Cántala, uno a uno'], ['⏱️', 'Quien más aguante gana']] },
     13: { kind: 'voz', min: 1, name: 'El ascensor', rule: 'Por turnos. Tu voz mueve la bola: más aguda, sube; más grave, baja; en silencio, se queda a la misma altura. Cruza los túneles sin chocar. Ranking final: quien llegue antes a la meta gana 300.', how: [['⬆️', 'Voz aguda: sube'], ['⬇️', 'Voz grave: baja'], ['🧱', 'Cruza los túneles']] },
+    14: { kind: 'cam', min: 2, name: 'No te rías', rule: 'Por parejas. El gracioso apunta la cámara trasera de su móvil a la cara de su rival y tiene 25 segundos para hacerle reír. Si el móvil detecta una sonrisa, el gracioso gana 200 puntos; si el rival aguanta serio, se los lleva él. Jugad con buena luz y la cara de frente.', how: [['📷', 'Apunta la cámara a la cara del rival'], ['🤡', '25 s para hacerle reír'], ['💡', 'Con buena luz y de frente']] },
     5: { kind: 'q', min: 1, name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.', how: [['🪜', 'Escalera de 10 peldaños'], ['✅', 'Cada acierto, un peldaño'], ['👑', 'Primero arriba gana']] }
   },
   // Concurso por defecto: todos los retos en este orden (el karaoke, 6, está aparcado).
-  // kind: q = preguntas, voz = reto de voz (micrófono), mov = prueba de movimiento (sensores).
+  // kind: q = preguntas, voz = reto de voz (micrófono), mov = prueba de movimiento (sensores), cam = cámara.
   // min: concursantes necesarios; los de 3 se saltan solos cuando juegan 2.
-  DEFAULT_PLAN: [1, 10, 2, 11, 3, 8, 12, 4, 9, 13, 7, 5],
-  KINDS: { q: { name: 'Preguntas', ico: '❓' }, voz: { name: 'Voz', ico: '🎤' }, mov: { name: 'Movimiento', ico: '💃' } },
+  DEFAULT_PLAN: [1, 10, 2, 11, 3, 8, 12, 4, 14, 9, 13, 7, 5],
+  KINDS: { q: { name: 'Preguntas', ico: '❓' }, voz: { name: 'Voz', ico: '🎤' }, mov: { name: 'Movimiento', ico: '💃' }, cam: { name: 'Cámara', ico: '📷' } },
   esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   },

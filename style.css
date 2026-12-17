@@ -617,7 +617,7 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .cfg{display:flex;flex-direction:column;height:972px}
 .cfg-head h1{font-family:var(--disp);font-weight:400;color:var(--gold);font-size:76px;margin:0;line-height:1;text-shadow:0 5px 0 var(--coral2)}
 .cfg-head p{margin:10px 0 0;font-size:28px;font-weight:800;color:var(--muted)}
-.cfg-list{list-style:none;margin:22px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(6,1fr);grid-auto-flow:column;gap:12px 28px;flex:1}
+.cfg-list{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;gap:12px 28px;flex:1}
 .cfg-row{display:flex;align-items:center;gap:16px;padding:0 18px 0 12px;border-radius:24px;background:var(--panel);border:3px solid var(--line);transition:opacity .2s,border-color .2s}
 .cfg-row.on{border-color:rgba(255,210,63,.55)}
 .cfg-row.off{opacity:.5}
@@ -629,7 +629,7 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .cfg-txt b{font-family:var(--disp);font-weight:400;font-size:36px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cfg-tags{display:flex;gap:8px;flex-wrap:wrap}
 .cfg-tag{font-size:18px;font-weight:900;padding:3px 12px;border-radius:99px;background:rgba(255,255,255,.1);white-space:nowrap}
-.cfg-tag.k-voz{background:rgba(180,108,255,.3)}.cfg-tag.k-mov{background:rgba(34,224,208,.25)}
+.cfg-tag.k-cam{background:rgba(255,77,94,.3)}.cfg-tag.k-voz{background:rgba(180,108,255,.3)}.cfg-tag.k-mov{background:rgba(34,224,208,.25)}
 .cfg-tag.min3{background:rgba(255,159,28,.3)}.cfg-tag.skipt{background:var(--coral);color:#fff}
 .cfg-row button{flex:none;border:0;border-radius:18px;font-weight:900;background:rgba(255,255,255,.1);box-shadow:0 0 0 3px rgba(255,255,255,.18) inset;transition:transform .15s,box-shadow .15s}
 .cfg-tog{width:170px;height:64px;font-size:24px}
@@ -642,3 +642,73 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .cfg-sum b{color:var(--gold)}
 .cfg-foot .tv-buttons{gap:16px;flex-wrap:nowrap}
 .cfg-foot .tv-buttons button{font-size:26px;padding:14px 28px;white-space:nowrap}
+.cfg-list{gap:10px 28px}
+.cfg-txt{flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:12px}
+.cfg-txt b{flex:1 1 100%}
+/* ---- No te rías ---- */
+.risa-vs{display:flex;align-items:center;justify-content:center;gap:80px}
+.risa-p{display:flex;flex-direction:column;align-items:center;gap:6px}
+.risa-p .ava{width:170px;height:170px;font-size:80px}
+.risa-p small{font-size:28px;font-weight:900;text-transform:uppercase;letter-spacing:3px;color:var(--muted);margin-top:10px}
+.risa-p b{font-family:var(--disp);font-weight:400;font-size:84px;line-height:1}
+.risa-x{font-size:150px;animation:risaBob 1.2s ease-in-out infinite}
+@keyframes risaBob{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-14px) rotate(6deg)}}
+.risa-play{position:absolute;left:96px;right:96px;top:240px;bottom:290px;display:flex;align-items:center;justify-content:center;gap:70px}
+.risa-play.res{top:170px}
+.risa-shot{position:relative;width:640px;height:480px;border-radius:36px;overflow:hidden;background:#0d1238;box-shadow:0 0 0 8px var(--gold),0 0 80px rgba(255,210,63,.35);display:grid;place-items:center}
+.risa-shot.laughed{box-shadow:0 0 0 8px var(--coral),0 0 100px rgba(255,77,94,.6)}
+.risa-shot img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover}
+.risa-ph{font-size:200px;opacity:.5}
+.risa-face{position:absolute;z-index:2;left:50%;bottom:20px;transform:translateX(-50%);background:var(--coral);color:#fff;font-weight:900;font-size:28px;padding:8px 22px;border-radius:999px;opacity:0;transition:opacity .3s}
+.risa-face.lost{opacity:1}
+.risa-side{display:flex;flex-direction:column;align-items:center;gap:20px;max-width:760px;text-align:center}
+.risa-meter-lab{font-size:30px;font-weight:900;text-transform:uppercase;letter-spacing:3px;color:var(--gold)}
+.risa-meter{position:relative;width:100px;height:300px;border-radius:55px;background:rgba(255,255,255,.08);box-shadow:0 0 0 4px rgba(255,255,255,.2) inset;overflow:hidden}
+.risa-meter i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,#2ad17f,#ffd23f 55%,#ff4d5e);transition:height .2s}
+.risa-meter::after{content:'';position:absolute;left:0;right:0;top:40%;border-top:5px dashed rgba(255,255,255,.7)}
+.risa-time{font-family:var(--disp);font-size:110px;line-height:1;color:var(--ink)}
+.risa-time.hurry{color:var(--coral)}
+/* Móvil: cámara de «No te rías» */
+.risa-cam{position:fixed;inset:0;z-index:60;background:#070b1e;display:flex;flex-direction:column;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));color:var(--ink);font-family:var(--body)}
+.risa-cam[hidden]{display:none}
+.rc-top{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.rc-top b{font-family:var(--disp);font-weight:400;font-size:26px;color:var(--gold);line-height:1.05}
+.rc-top span{font-family:var(--disp);font-size:34px}
+.rc-view{position:relative;width:100%;flex:1;min-height:0;border-radius:22px;overflow:hidden;background:#000;box-shadow:0 0 0 4px var(--gold)}
+.rc-view video{width:100%;height:100%;object-fit:cover}
+.rc-view video.mirror{transform:scaleX(-1)}
+.rc-face{position:absolute;left:50%;top:12px;transform:translateX(-50%);white-space:nowrap;background:var(--coral);color:#fff;font-weight:900;font-size:15px;padding:6px 14px;border-radius:999px}
+.rc-face.ok{background:#2ad17f;color:#04230f}
+.rc-meter{position:relative;width:100%;height:22px;border-radius:11px;background:rgba(255,255,255,.1);overflow:hidden}
+.rc-meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#2ad17f,#ffd23f 55%,#ff4d5e);transition:width .15s}
+.rc-meter span{position:absolute;top:0;bottom:0;left:60%;border-left:3px dashed #fff}
+.rc-msg{margin:0;text-align:center;font-weight:800;font-size:17px;color:var(--muted)}
+.rc-btns button{border:0;border-radius:999px;padding:10px 20px;font-weight:900;font-size:15px;background:rgba(255,255,255,.12);color:var(--ink)}
+/* ---- La final: torres de luz ---- */
+.tower-stage{position:absolute;left:96px;right:96px;top:140px;bottom:40px}
+.tw-goal{position:absolute;left:90px;right:0;top:0;height:96px;display:flex;align-items:center;justify-content:center;gap:30px;border-radius:30px;
+  background:linear-gradient(180deg,rgba(255,210,63,.32),rgba(255,159,28,.12));box-shadow:0 0 0 4px var(--gold) inset,0 0 80px rgba(255,210,63,.45);overflow:hidden}
+.tw-goal::before{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);animation:shine 3.2s ease-in-out infinite}
+@keyframes shine{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.tw-goal b{font-family:var(--disp);font-weight:400;font-size:70px;color:var(--gold);letter-spacing:6px;text-transform:uppercase;text-shadow:0 5px 0 var(--coral2),0 0 40px rgba(255,210,63,.6)}
+.tw-goal span{font-size:56px;animation:risaBob 2s ease-in-out infinite}
+.tw-scale{position:absolute;left:0;width:70px;top:150px;bottom:70px;display:flex;flex-direction:column}
+.tw-scale i{flex:1;display:grid;place-items:center;font-style:normal;font-family:var(--disp);font-size:30px;color:var(--muted)}
+.tw-scale i:first-child{color:var(--gold)}
+.towers{position:absolute;left:90px;right:0;top:150px;bottom:0;display:flex;justify-content:space-evenly;gap:20px}
+.tower{position:relative;flex:1;max-width:180px;display:flex;flex-direction:column}
+.tw-col{position:relative;flex:1;display:flex;flex-direction:column-reverse;gap:8px;padding:0 18px}
+.tw-col i{flex:1;border-radius:12px;background:rgba(255,255,255,.06);box-shadow:0 0 0 2px rgba(255,255,255,.08) inset}
+.tw-col i.on{background:linear-gradient(180deg,color-mix(in srgb,var(--pc) 70%,#fff),var(--pc));box-shadow:0 0 22px color-mix(in srgb,var(--pc) 70%,transparent),0 0 0 2px rgba(255,255,255,.35) inset}
+.tw-col i.new{animation:blkOn .6s calc(.35s + (var(--k) - var(--from)) * .18s) cubic-bezier(.2,1.6,.4,1) both}
+@keyframes blkOn{from{transform:scaleX(.3);opacity:0;filter:brightness(3)}60%{filter:brightness(2)}}
+.tw-col i:nth-child(10){border-radius:12px 12px 16px 16px}
+.tower.lead .tw-col::before{content:'';position:absolute;left:50%;bottom:0;width:240px;height:130%;transform:translateX(-50%);pointer-events:none;
+  background:radial-gradient(ellipse 50% 60% at 50% 100%,color-mix(in srgb,var(--pc) 35%,transparent),transparent 70%)}
+.tw-ava{position:absolute;left:50%;bottom:calc(var(--s) * 10%);transform:translate(-50%,-6px);display:flex;flex-direction:column;align-items:center;z-index:2;
+  animation:climb 1.1s .2s cubic-bezier(.3,1.4,.5,1) both}
+@keyframes climb{from{bottom:calc(var(--from) * 10%)}}
+.tw-ava .ava{width:96px;height:96px;font-size:46px;box-shadow:0 0 0 5px var(--pc),0 0 40px var(--pc)}
+.tw-step{margin-top:-14px;min-width:46px;padding:2px 10px;border-radius:999px;background:#0b0f2b;box-shadow:0 0 0 3px var(--pc);font-family:var(--disp);font-size:28px;text-align:center;line-height:1.2}
+.tw-crown{position:absolute;top:-52px;font-size:52px;animation:risaBob 1.6s ease-in-out infinite;filter:drop-shadow(0 0 16px rgba(255,210,63,.8))}
+.tw-name{height:60px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:var(--pc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 20px color-mix(in srgb,var(--pc) 50%,transparent)}
