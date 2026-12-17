@@ -24,12 +24,32 @@
   // Explicación visual de cada reto al empezarlo (se activa o desactiva en la sala).
   G.howOn = true;
   try { G.howOn = localStorage.getItem('qls-how') !== 'off'; } catch (e) {}
-  // Orden de las rondas. karaOn = «Pruebas físicas y de voz» (eco, estatuas, nota, pulso y ascensor).
-  // Tararéalo no necesita micrófono ni sensores: va siempre.
   // Modo pruebas (?reto=N, desde pruebas.html): la partida es solo ese reto y al acabar vuelve a la sala.
   G.test = (() => { const n = +new URLSearchParams(location.search).get('reto'); return ROUNDS[n] ? n : 0; })();
-  const order = () => G.test ? [G.test] : G.karaOn ? [1, 10, 2, 11, 3, 8, 12, 4, 9, 13, 7, 5] : [1, 10, 2, 3, 4, 7, 5];
-  const after = (r) => { const o = order(); return o[o.indexOf(r) + 1] || 5; };
+
+  // ---------- Configurador del concurso ----------
+  // G.plan es la lista de retos de la sala, en orden, cada uno dentro o fuera. Por defecto, todos dentro.
+  // La partida sigue exactamente esa lista; los retos que piden más concursantes de los que hay se saltan solos.
+  G.plan = loadPlan(); G.cfg = false;
+  function loadPlan() {
+    const def = QLS.DEFAULT_PLAN;
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem('qls-plan') || 'null'); } catch (e) {}
+    if (!Array.isArray(p)) {
+      // Quien tenía «Pruebas físicas y de voz: no» las encuentra fuera (Tararéalo no usa micrófono: va dentro).
+      p = def.map((n) => ({ n, on: G.karaOn || ROUNDS[n].kind === 'q' || n === 10 }));
+    }
+    const seen = new Set();
+    p = p.filter((x) => x && def.includes(+x.n) && !seen.has(+x.n) && seen.add(+x.n)).map((x) => ({ n: +x.n, on: !!x.on }));
+    def.forEach((n) => { if (!seen.has(n)) p.push({ n, on: true }); });
+    return p;
+  }
+  function savePlan() { try { localStorage.setItem('qls-plan', JSON.stringify(G.plan)); } catch (e) {} }
+  // Retos que se jugarán con n concursantes.
+  const planFor = (n) => G.plan.filter((x) => x.on && ROUNDS[x.n].min <= Math.max(1, n)).map((x) => x.n);
+  // Orden de la partida en curso (se fija al empezar). Fuera de partida, el de la sala con los que hay.
+  const order = () => G.test ? [G.test] : G.order || planFor(online().length);
+  const after = (r) => { const o = order(), i = o.indexOf(r); return i < 0 ? undefined : o[i + 1]; };
   const roundNo = () => Math.max(1, order().indexOf(G.round) + 1);
 
   // ---------- Canciones ----------
@@ -271,10 +291,14 @@
     deck.used = new Set();
     G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null; G.buzz = null;
     G.hum = G.eco = G.nota = G.asc = G.mic = null;
-    startRound(order()[0]);
+    G.cfg = false; G.order = null;
+    const o = order();
+    if (!o.length) return render();
+    G.order = o.slice();
+    startRound(G.order[0]);
   }
   function toLobby() {
-    G.paused = false; G.cur = null; G.round = 0; G.duel = null; G.board = null; G.ladder = null; G.kara = null; G.buzz = null;
+    G.paused = false; G.cur = null; G.round = 0; G.order = null; G.duel = null; G.board = null; G.ladder = null; G.kara = null; G.buzz = null;
     A.karaokeStop();
     G.players = G.players.filter((p) => p.online && !p.bot);
     G.players.forEach((p) => { p.score = 0; p.last = null; });
@@ -282,6 +306,7 @@
   }
 
   function startRound(r) {
+    if (!ROUNDS[r]) return finish();
     G.round = r; G.qIndex = 0; G.cur = null;
     // En el modo pruebas se puede jugar solo: el duelo trae un robot rival y el resto sigue hasta el final.
     G.players = G.players.filter((p) => !p.bot);
@@ -289,17 +314,16 @@
       const me = online()[0];
       G.players.push({ id: 'bot', bot: true, cid: null, name: 'Robot', color: me.color === '#9be15d' ? '#5b8cff' : '#9be15d', level: me.level, score: 0, online: true, answer: null, answerAt: 0, vote: null, last: null });
     }
-    if (!G.test && (r === 3 || r === 8) && online().length < 2) return startRound(after(r));
+    // Si alguien se ha ido y ya no hay concursantes suficientes para este reto, se pasa al siguiente.
+    if (!G.test && ROUNDS[r].min > online().length) return startRound(after(r));
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
     if (r === 5) setupLadder();
-    if (!G.test && r === 7 && online().length < 2) return startRound(after(r));
     if (r === 8 || r === 9) G.sense = { kind: r, ready: {} };
     if (r === 8) G.stat = null;
     if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
-    if (!G.test && r === 10 && online().length < 2) return startRound(after(r));
     G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
     setPhase('intro', G.howOn && ROUNDS[r].how ? 11000 : 5000, roundStep);
   }
@@ -321,10 +345,12 @@
   }
   function roundEnd() {
     G.cur = null;
-    if (G.round === 5) return finish();
+    const next = G.test ? undefined : after(G.round);
+    if (G.round === 5 && !next) return finish();
     if (G.test) return setPhase('scores', 8000, toLobby);
-    const next = after(G.round);
-    setPhase('scores', 8000, () => startRound(next));
+    // La final puede no ser el último reto si así se ha configurado: su escalera se cierra y siguen los puntos.
+    if (G.round === 5) G.ladder = null;
+    setPhase('scores', 8000, () => next ? startRound(next) : finish());
   }
   function finish() {
     G.cur = null;
@@ -1013,7 +1039,7 @@
     G.ladderStart = Object.assign({}, G.ladder);
   }
   function ladderNext() {
-    if (online().some((p) => G.ladder[p.id] >= 10) || G.qIndex >= 15) return finish();
+    if (online().some((p) => G.ladder[p.id] >= 10) || G.qIndex >= 15) return roundEnd();
     if (G.qIndex === 0 && G.phase === 'intro') return setPhase('ladder', 6000, ladderNext);
     prepare(deck.take(), null); askQuestion();
   }
@@ -1363,16 +1389,70 @@
   }
 
 
+  // Pantalla «Configura tu concurso» (desde la sala): incluir, quitar y ordenar los retos.
+  // Cada fila lleva data-row y data-col para moverse con las flechas del mando como en una tabla.
+  function renderCfg() {
+    const n = online().length, list = planFor(n);
+    const tag = (t, cls) => '<span class="cfg-tag' + (cls ? ' ' + cls : '') + '">' + t + '</span>';
+    const rows = G.plan.map((x, i) => {
+      const R = ROUNDS[x.n], K = QLS.KINDS[R.kind] || QLS.KINDS.q;
+      const skip = x.on && n > 0 && R.min > n;
+      const pos = x.on && !skip ? list.indexOf(x.n) + 1 : '';
+      return '<li class="cfg-row' + (x.on ? ' on' : ' off') + (skip ? ' skip' : '') + '">' +
+        '<span class="cfg-pos">' + (pos || (x.on ? '—' : '✕')) + '</span><span class="cfg-ico">' + (R.how ? R.how[0][0] : K.ico) + '</span>' +
+        '<span class="cfg-txt"><b>' + esc(R.name) + '</b><span class="cfg-tags">' + tag(K.ico + ' ' + K.name, 'k-' + R.kind) +
+        (R.min >= 3 ? tag('👥 3 o más', 'min3') : '') + (skip ? tag('Se salta: sois ' + n, 'skipt') : '') + '</span></span>' +
+        '<button class="focusable cfg-tog" data-act="cfgon:' + i + '" data-row="' + i + '" data-col="0">' + (x.on ? '✓ Dentro' : 'Fuera') + '</button>' +
+        '<button class="focusable cfg-mv" data-act="cfgmv:' + i + ':-1" data-row="' + i + '" data-col="1" aria-label="Subir"' + (i === 0 ? ' disabled' : '') + '>▲</button>' +
+        '<button class="focusable cfg-mv" data-act="cfgmv:' + i + ':1" data-row="' + i + '" data-col="2" aria-label="Bajar"' + (i === G.plan.length - 1 ? ' disabled' : '') + '>▼</button></li>';
+    }).join('');
+    const nb = G.plan.length;
+    const btn = (act, label, col, primary) => '<button class="focusable' + (primary ? ' primary' : '') + '" data-act="' + act + '" data-row="' + nb + '" data-col="' + col + '">' + label + '</button>';
+    const sum = n ? 'Con <b>' + n + '</b> concursante' + (n === 1 ? '' : 's') + ' se jugarán <b>' + list.length + '</b> retos.' :
+      'Se jugarán <b>' + G.plan.filter((x) => x.on).length + '</b> retos (los marcados «3 o más» se saltan si jugáis 2).';
+    return '<div class="cfg"><header class="cfg-head"><h1>Configura tu concurso</h1><p>Elige qué retos entran y en qué orden. La partida seguirá exactamente esta lista.</p></header>' +
+      '<ol class="cfg-list">' + rows + '</ol>' +
+      '<footer class="cfg-foot"><p class="cfg-sum">' + sum + '</p><div class="tv-buttons">' + btn('cfgdone', 'Listo', 0, true) + btn('cfgall', 'Todos dentro', 1) +
+      btn('cfgq', 'Solo preguntas', 2) + btn('cfgreset', 'Orden original', 3) + '</div></footer></div>';
+  }
+  function cfgAct(a) {
+    const [cmd, i, d] = a.split(':'), k = +i;
+    let focus = null;
+    if (cmd === 'cfg') { G.cfg = true; focusIndex = 0; render(); return; }
+    if (cmd === 'cfgdone') { G.cfg = false; focusIndex = 0; render(); return; }
+    if (cmd === 'cfgon' && G.plan[k]) { G.plan[k].on = !G.plan[k].on; focus = [k, 0]; }
+    else if (cmd === 'cfgmv') {
+      const j = k + (+d);
+      if (!G.plan[k] || !G.plan[j]) return;
+      [G.plan[k], G.plan[j]] = [G.plan[j], G.plan[k]];
+      focus = [j, j === 0 || j === G.plan.length - 1 ? (+d < 0 ? 2 : 1) : (+d < 0 ? 1 : 2)];
+    }
+    else if (cmd === 'cfgall') { G.plan.forEach((x) => { x.on = true; }); focus = [G.plan.length, 1]; }
+    else if (cmd === 'cfgq') { G.plan.forEach((x) => { x.on = ROUNDS[x.n].kind === 'q'; }); focus = [G.plan.length, 2]; }
+    else if (cmd === 'cfgreset') { G.plan = QLS.DEFAULT_PLAN.map((n) => ({ n, on: true })); focus = [G.plan.length, 3]; }
+    savePlan(); render(); sync();
+    if (focus) focusRC(focus[0], focus[1]);
+  }
+  function focusRC(r, c) {
+    const f = focusables();
+    let el = null, best = 99;
+    f.forEach((x) => { if (+x.dataset.row === r) { const dc = Math.abs(+x.dataset.col - c); if (dc < best) { best = dc; el = x; } } });
+    if (!el) return false;
+    focusIndex = f.indexOf(el); applyFocus(); return true;
+  }
+
   function render() {
     let h = '';
     const ph = G.phase, D = G.duel, B = G.board;
-    if (ph === 'lobby') {
-      const url = joinUrl(), n = online().length;
+    if (ph === 'lobby' && G.cfg && !G.test) {
+      h = renderCfg();
+    } else if (ph === 'lobby') {
+      const url = joinUrl(), n = online().length, nr = planFor(n).length, on = G.plan.filter((x) => x.on).length;
       h = '<div class="lobby"><section class="lobby-left"><h1 class="logo">¿Quién lo sabe?</h1>' +
         (G.test ? '<div class="test-banner"><small>Modo pruebas</small><b>' + esc(ROUNDS[G.test].name) + '</b>' + (G.testMsg ? '<em>' + esc(G.testMsg) + '</em>' : '') + '</div>'
           : '<p class="tagline">El concurso de casa. La tele hace de plató y cada móvil es un pulsador.</p>') +
         (G.test ? '' : '<ol class="steps"><li><span>Escanea el código con el móvil.</span></li><li><span>Elige nombre, color y nivel.</span></li><li><span>El anfitrión pulsa <b>Empezar</b>.</span></li></ol>') +
-        buttons([{ act: 'start', label: n ? (G.test ? 'Jugar el reto (' + n + ')' : 'Empezar partida (' + n + ')') : 'Esperando concursantes', primary: true, disabled: !n }].concat(G.test ? [{ act: 'tests', label: 'Cambiar de reto' }] : [{ act: 'kara', label: 'Pruebas físicas y de voz: ' + (G.karaOn ? 'sí' : 'no') }]).concat([ { act: 'host', label: 'Anfitrión: ' + (host() ? esc(host().name) : '—'), disabled: n < 2 }, { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }])) +
+        buttons([{ act: 'start', label: n ? (G.test ? 'Jugar el reto (' + n + ')' : nr ? 'Empezar partida (' + n + ')' : 'Elige algún reto') : 'Esperando concursantes', primary: true, disabled: !n || (!G.test && !nr) }].concat(G.test ? [{ act: 'tests', label: 'Cambiar de reto' }] : [{ act: 'cfg', label: '⚙️ Retos: ' + (n ? nr : on) + ' de ' + G.plan.length }]).concat([ { act: 'host', label: 'Anfitrión: ' + (host() ? esc(host().name) : '—'), disabled: n < 2 }, { act: 'how', label: 'Explicar cada reto: ' + (G.howOn ? 'sí' : 'no') }, { act: 'music', label: 'Música: ' + (A.musicOn ? 'sí' : 'no') }, { act: 'full', label: 'Pantalla completa' }])) +
         '</section><section class="lobby-right"><div class="qr">' + (G.ready ? qrSvg(url) : '<div class="qr-wait">Preparando la sala…</div>') + '</div>' +
         '<div class="code">Código <b>' + code + '</b></div>' +
         (A.unlocked ? '' : '<div class="sound-hint">🔊 Pulsa OK en el mando o toca la pantalla para activar la música</div>') +
@@ -1786,6 +1866,7 @@
     else if (a === 'tests') location.href = 'pruebas.html';
     else if (a === 'host' || a.startsWith('host:')) { pickHost(a === 'host' ? null : a.slice(5)); return; }
     else if (a === 'how') { G.howOn = !G.howOn; try { localStorage.setItem('qls-how', G.howOn ? 'on' : 'off'); } catch (e) {} render(); }
+    else if (a === 'cfg' || a.startsWith('cfg')) cfgAct(a);
     else if (a === 'kara') { G.karaOn = !G.karaOn; try { localStorage.setItem('qls-kara', G.karaOn ? 'on' : 'off'); } catch (e) {} render(); }
     else if (a.startsWith('play:')) { unlockAudio(); ensayoPlay(a.slice(5)); }
     else if (a.startsWith('sp:')) { G.ensayoSp = G.ensayoSp === a.slice(3) ? null : a.slice(3); A.music(null); render(); }
@@ -1810,6 +1891,14 @@
     const k = e.keyCode;
     unlockAudio();
     const f = focusables();
+    const cur = f[focusIndex];
+    if ((k === 38 || k === 40) && cur && cur.dataset.row != null) {
+      // En el configurador, arriba y abajo saltan de fila manteniendo la columna.
+      e.preventDefault(); A.sfx('select');
+      const step = k === 38 ? -1 : 1, rows = G.plan.length + 1;
+      for (let r = +cur.dataset.row + step, t = 0; t < rows; r += step, t++) { if (focusRC((r + rows) % rows, +cur.dataset.col)) break; }
+      return;
+    }
     if (k === 37 || k === 38) { focusIndex = (focusIndex - 1 + f.length) % Math.max(1, f.length); applyFocus(); A.sfx('select'); e.preventDefault(); }
     else if (k === 39 || k === 40) { focusIndex = (focusIndex + 1) % Math.max(1, f.length); applyFocus(); A.sfx('select'); e.preventDefault(); }
     else if (k === 13 || k === 32) {
@@ -1818,7 +1907,7 @@
       if (el) { act(el.dataset.act); e.preventDefault(); }
     } else if (BACK.includes(k)) {
       if (G.ensayo) { if (G.phase === 'karaSing') { e.preventDefault(); ensayoBack(); } return; }
-      if (G.phase === 'lobby') return;
+      if (G.phase === 'lobby') { if (G.cfg) { e.preventDefault(); cfgAct('cfgdone'); } return; }
       e.preventDefault();
       if (G.phase === 'final') toLobby(); else setPaused(!G.paused);
     }
@@ -1826,6 +1915,7 @@
   history.pushState({ qls: 1 }, '');
   addEventListener('popstate', () => {
     if (G.ensayo) { history.pushState({ qls: 1 }, ''); if (G.phase === 'karaSing') ensayoBack(); return; }
+    if (G.phase === 'lobby' && G.cfg) { history.pushState({ qls: 1 }, ''); cfgAct('cfgdone'); return; }
     if (G.phase !== 'lobby') { history.pushState({ qls: 1 }, ''); if (G.phase === 'final') toLobby(); else setPaused(!G.paused); }
   });
 

@@ -16,11 +16,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <script>
   // ¿Tele o móvil? ?s=CODIGO es siempre móvil; ?tv=1 fuerza la tele.
   (function () {
     var q = new URLSearchParams(location.search);
+    // Sin parámetros de juego, la portada es la web comercial (inicio.html). La tele entra con ?tv=1
+    // y los móviles con ?s=CODIGO (el QR de la sala), así que el juego no cambia.
+    if (!['s', 'tv', 'grabar', 'reto', 'ensayo', 'local'].some(function (k) { return q.has(k); })) { location.replace('inicio.html' + location.hash); return; }
     var small = Math.min(screen.width, screen.height) < 700 && ('ontouchstart' in window);
     var mode = q.has('s') || q.has('grabar') ? 'phone' : (q.has('tv') || !small ? 'tv' : 'phone');
     document.documentElement.className = mode;
@@ -38,11 +41,11 @@
 </div>
 <div id="app" class="phone-only"></div>
 <script src="vendor/peerjs.min.js"></script>
-<script src="common.js?v=25"></script>
-<script src="net.js?v=25"></script>
+<script src="common.js?v=26"></script>
+<script src="net.js?v=26"></script>
 <script>
   (function () {
-    var V = '?v=25'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
+    var V = '?v=26'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
     var list = /[?&]grabar/.test(location.search) ? ['songs.js' + V, 'pitch.js' + V, 'audio.js' + V, 'grabar.js' + V] : window.QLS_MODE === 'tv' ? ['vendor/qrcode.js', 'questions.js' + V, 'questions-extra.js' + V, 'songs.js' + V, 'hums.js' + V, 'audio.js' + V, 'ascdraw.js' + V, 'tv.js' + V] : ['songs.js' + V, 'pitch.js' + V, 'ascdraw.js' + V, 'phone.js' + V];
     (function next() {
       var src = list.shift(); if (!src) return;
