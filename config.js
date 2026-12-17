@@ -13,7 +13,7 @@ window.TVSHOW_CONFIG = {
   // Conexión con Supabase. Son datos PÚBLICOS (URL del proyecto y clave «publishable» o «anon»):
   // pueden ir en la web sin problema. La clave secreta (service_role / secret) NUNCA va aquí.
   // Mientras estén vacíos, la tienda y el control de licencias están apagados y el juego funciona como hasta ahora.
-  supabaseUrl: '',
-  supabaseKey: '',
+  supabaseUrl: 'https://axonmfixbleeriudnycl.supabase.co',
+  supabaseKey: 'sb_publishable_Yi1Z57v_gpjddv-L0QAiTA_43KXNyhG',
   contactEmail: 'info@homerlin.com'
 };
