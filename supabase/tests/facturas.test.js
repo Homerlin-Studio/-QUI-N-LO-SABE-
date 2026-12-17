@@ -19,6 +19,7 @@ function newOrder(user, billing = BILL) {
   return { id, ref, sess: { id: ref, payment_status: 'paid', amount_total: 1995, metadata: { order_id: id, app: 'tvshow-quien' } } };
 }
 (async () => {
+  await fetch(M + '/reset'); // el simulador recuerda facturas de ejecuciones anteriores
   sql(`insert into auth.users (id,email,aud,role) values ('aaaaaaaa-0000-0000-0000-000000000001','ana@example.com','authenticated','authenticated'),('aaaaaaaa-0000-0000-0000-000000000002','luis@example.com','authenticated','authenticated') on conflict do nothing`);
   const U = 'aaaaaaaa-0000-0000-0000-000000000001', U2 = 'aaaaaaaa-0000-0000-0000-000000000002';
   sql(`update settings set value='{"enabled":true,"admin_only":false,"prefix":"TV","serie":"T2026/","serie_rect":"R2026/","auid":"111","roi":true,"oss":true}' where key='invoicing'`);
@@ -34,7 +35,7 @@ function newOrder(user, billing = BILL) {
   await mode('ok');
   let r = await (await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } })).json();
   t('Reconciliación emite la factura que falló', sql(`select status from invoices where order_id='${o.id}'`) === 'emitida', JSON.stringify(r.reconcile));
-  t('…con el identificador TV<n> y la serie configurada', (await calls()).every((c) => /^TV\d+$/.test(c.ext) && c.serie === 'T2026/'));
+  t('…con el identificador TV<n> y la serie configurada', (await calls()).filter((c) => c.xml).every((c) => /^TV\d+$/.test(c.ext) && c.serie === 'T2026/'));
 
   // 3. Webhook repetido y simultáneo: una sola factura, un solo envío a Facturantia, un solo correo
   await mode('ok'); o = newOrder(U);
@@ -54,7 +55,8 @@ function newOrder(user, billing = BILL) {
   t('Timeout deja la factura «incierta»', sql(`select status from invoices where order_id='${o.id}'`) === 'incierta');
   await mode('ok');
   await hook(o.sess); await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } });
-  t('…y ni el webhook repetido ni la reconciliación la reemiten', (await calls()).length === 0);
+  t('…y ni el webhook repetido ni la reconciliación la reemiten', (await calls()).filter((c) => c.xml).length === 0);
+  t('…la reconciliación la consulta en Facturantia, pero con el intento tan reciente la deja incierta', (await calls()).some((c) => c.consulta) && sql(`select status from invoices where order_id='${o.id}'`) === 'incierta');
   await mode('500'); o = newOrder(U); await hook(o.sess);
   t('Error 500 también queda «incierta»', sql(`select status from invoices where order_id='${o.id}'`) === 'incierta');
 
@@ -133,8 +135,8 @@ function newOrder(user, billing = BILL) {
   sql(`update settings set value=value||'{"enabled":true}' where key='invoicing'`);
   sql(`select invoice_prepare('${o.id}')`);
   sql(`update invoices set status='emitiendo', locked_until=now()-interval '1 minute' where order_id='${o.id}'`);
-  await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } });
-  t('Emisión interrumpida pasa a «incierta»', sql(`select status from invoices where order_id='${o.id}'`) === 'incierta');
+  await mode('ok'); await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } });
+  t('Emisión interrumpida: se comprueba en Facturantia, no existe, y se emite una sola vez', sql(`select status from invoices where order_id='${o.id}'`) === 'emitida' && (await calls()).filter((c) => c.xml && c.ext === sql(`select external_id from invoices where order_id='${o.id}'`)).length === 1 && sql(`select count(*) from invoice_attempts where invoice_id=(select id from invoices where order_id='${o.id}') and message like 'comprobada%'`) === '1');
 
   // 12b. Rectificativas y PDF desde el panel (administrador con sesión real)
   const SR = process.env.SERVICE_ROLE_KEY, ANON = process.env.ANON_KEY, A = 'http://127.0.0.1:54321';
@@ -142,7 +144,7 @@ function newOrder(user, billing = BILL) {
     const r = await (await fetch(A + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }) })).json(); return r.access_token; };
   const tokA = await mkUser('info@homerlin.com', 'Prueba-Admin-123'), tokB = await mkUser('otro@example.com', 'Prueba-Otro-123');
   const call = (tok, path, body) => fetch(F + path, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const rpcA = async (name, args) => { const r = await fetch(A + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tokA, 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); const d = await r.json(); if (!r.ok) throw new Error(d.message); return d; };
+  const rpcA = async (name, args) => { const r = await fetch(A + '/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tokA, 'Content-Type': 'application/json' }, body: JSON.stringify(args) }); const tx = await r.text(); const d = tx ? JSON.parse(tx) : null; if (!r.ok) throw new Error(d && d.message); return d; };
   o = newOrder(U); await hook(o.sess);
   const orig = inv(o.id, 'id'), origNum = inv(o.id, 'number');
   const key = crypto.randomUUID();
@@ -163,8 +165,12 @@ function newOrder(user, billing = BILL) {
   await mode('ok');
   let pr = await call(tokA, '/factura', { id: orig });
   const body = await pr.text();
+  t('PDF: se guarda el enlace de descarga directa de Facturantia y el servidor lo descarga', /\/API\/descargas\.php\?enlace=E/.test(sql(`select pdf_ref from invoices where id='${orig}'`)) && pr.status === 200 && pr.headers.get('content-type') === 'application/pdf' && body === '%PDF-1.4 directo');
+  // Respaldo: enlace predictivo del área de clientes (auid) con PHPSESSID
+  sql(`update invoices set pdf_ref='http://172.18.0.1:9911/ver_afc_api.php?auid=111&aen=E&aej=2026&aeid=' || external_id || '&acn=12345678Z' where id='${orig}'`);
+  await mode('ok'); pr = await call(tokA, '/factura', { id: orig }); const body2 = await pr.text();
   const pl = (await calls()).find((c) => c.pdfLink) || {};
-  t('PDF: el servidor lo descarga (redirección, PHPSESSID, get_factura_cliente y get_factura_cliente_pdf)', pr.status === 200 && pr.headers.get('content-type') === 'application/pdf' && body.startsWith('%PDF'));
+  t('PDF por el área de clientes (redirección, PHPSESSID, get_factura_cliente_pdf) también funciona', pr.status === 200 && body2.startsWith('%PDF-1.4 simulado'));
   t('…con el enlace predictivo: aeid = external_id, acn = documento, auid y ejercicio', pl.pdfLink && pl.pdfLink.aeid === sql(`select external_id from invoices where id='${orig}'`) && pl.pdfLink.acn === '12345678Z' && pl.pdfLink.auid === '111' && /^\d{4}$/.test(pl.pdfLink.aej), JSON.stringify(pl));
   pr = await call(tokB, '/factura', { id: orig });
   t('…otro usuario no puede descargarlo', pr.status === 404);
@@ -172,7 +178,24 @@ function newOrder(user, billing = BILL) {
   pr = await call(tokA, '/factura', { id: orig });
   t('…un enlace fuera de Facturantia se rechaza sin filtrar nada', pr.status === 502 && !(await pr.text()).includes('otro-sitio'));
 
-  // 12c. «Duplicate entry»: la factura ya existía en Facturantia → incierta (revisión manual), nunca otra emisión
+  // 12b2. Timeout pero la factura SÍ se creó: la reconciliación la encuentra y guarda su número
+  await mode('lost'); o = newOrder(U); await hook(o.sess);
+  t('Timeout con factura creada: queda incierta', inv(o.id, 'status') === 'incierta');
+  await mode('ok'); await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } });
+  t('…la revisión la consulta y la marca emitida con su número, PDF y estado AEAT, sin reemitir', inv(o.id, "status||'|'||aeat_status") === 'emitida|aceptada' && /^T2026\//.test(inv(o.id, 'number')) && /descargas/.test(inv(o.id, 'pdf_ref')) && (await calls()).filter((c) => c.xml).length === 0 && sql(`select invoice_number from orders where id='${o.id}'`) === inv(o.id, 'number'));
+  // Timeout sin factura: tras 10 minutos, Facturantia confirma que no existe → se reintenta y se emite
+  await mode('timeout'); o = newOrder(U); await hook(o.sess);
+  sql(`update invoice_attempts set at = now() - interval '15 minutes' where invoice_id = (select id from invoices where order_id='${o.id}')`);
+  await mode('ok'); await fetch(F + '/cron-check', { method: 'POST', headers: { 'x-cron-secret': 'cron123' } });
+  t('Timeout sin factura: confirmado que no existe, se reintenta y queda emitida', inv(o.id, 'status') === 'emitida' && (await calls()).filter((c) => c.xml && c.ext === inv(o.id, 'external_id')).length === 1, inv(o.id, 'external_id') + ' ' + JSON.stringify((await calls()).map((c) => (c.xml ? 'xml:' : '') + (c.ext || c.consulta || Object.keys(c)[0]))) + ' ' + sql(`select string_agg(outcome||':'||coalesce(message,''), ' / ' order by at) from invoice_attempts where invoice_id=(select id from invoices where order_id='${o.id}')`));
+  // Reintento manual de una que ya existía: «Duplicate entry» con facturas_existentes → se adopta el número
+  await mode('lost'); o = newOrder(U); await hook(o.sess);
+  const lid = inv(o.id, 'id');
+  await rpcA('admin_invoice_resolve', { p_id: lid, p_exists: false });
+  await mode('ok'); er = await (await call(tokA, '/admin', { action: 'retry_invoice', id: o.id })).json();
+  t('«Duplicate entry» con número: se adopta la factura existente en vez de duplicarla', er.ok === true && inv(o.id, 'status') === 'emitida' && /^T2026\//.test(inv(o.id, 'number')), JSON.stringify(er));
+
+  // 12c. «Duplicate entry» sin número: incierta (revisión manual), nunca otra emisión
   await mode('dup'); o = newOrder(U); await hook(o.sess);
   t('«Duplicate entry» de Facturantia deja la factura «incierta»', inv(o.id, 'status') === 'incierta');
   // 12d. Rechazada por Hacienda → se reemite con los datos actuales y la original queda sustituida

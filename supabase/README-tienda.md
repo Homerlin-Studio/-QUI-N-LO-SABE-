@@ -8,12 +8,10 @@ ni en el código**: unas van a GitHub (para desplegar) y otras a Supabase (para 
 1. Crea el proyecto en supabase.com (región **Frankfurt / eu-central-1**, por el RGPD). Apunta la contraseña de la base de datos.
 2. *Authentication → Sign In / Providers → Email*: activado, «Confirm email» activado. *Authentication → URL Configuration*:
    Site URL `https://www.tvshow.es` (mientras tanto, `https://homerlin-studio.github.io/quien/`).
-3. *Authentication → Emails → Templates*: en **Magic Link** y en **Confirm signup** pon el asunto
-   «Tu código para entrar en ¿Quién lo sabe?» y pega el contenido de `supabase/templates/codigo-acceso.html`
-   (lleva `{{ .Token }}`, el código de 6 cifras).
-4. *Authentication → Emails → SMTP Settings*: activa SMTP propio con Resend (ver punto 4). Sin esto, Supabase solo
-   envía 2 correos por hora y nadie podría registrarse.
-5. *Project Settings → API Keys*: copia la **Project URL** y la clave **publishable** (o «anon»). Son públicas:
+3. Plantillas y SMTP de Supabase: **ya no hacen falta**. Los códigos de acceso los envía la función `codigo`
+   (auth.admin.generateLink + Resend), con límites de 1 por minuto y 5 por hora por email y 20 por hora por IP.
+   Solo hace falta `RESEND_API_KEY` en los secretos de las funciones y el dominio verificado en Resend.
+4. *Project Settings → API Keys*: copia la **Project URL** y la clave **publishable** (o «anon»). Son públicas:
    van en `config.js` (`supabaseUrl`, `supabaseKey`).
 
 ## 2. Secretos en GitHub (para desplegar)
@@ -47,8 +45,8 @@ Supabase → *Edge Functions → Secrets → Add new secret*:
 | `MAIL_FROM` | `¿Quién lo sabe? <hola@tvshow.es>` |
 
 ## 4. Resend (correos)
-Añade el dominio `tvshow.es` en Resend y crea en tu DNS los registros que te indique. En Supabase → SMTP Settings:
-host `smtp.resend.com`, puerto `465`, usuario `resend`, contraseña = tu `RESEND_API_KEY`, remitente `hola@tvshow.es`.
+Añade el dominio `tvshow.es` en Resend y crea en tu DNS los registros que te indique. No hace falta SMTP en Supabase:
+los códigos, recibos y avisos salen por la API de Resend desde las funciones.
 
 ## 5. Stripe
 *Developers → Webhooks → Add destination*: URL `https://<REF>.supabase.co/functions/v1/stripe-webhook`, eventos
@@ -87,7 +85,11 @@ el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compr
   estado en Hacienda guardado (`aeat_status`) y reemisión de las rechazadas desde el panel (no se rectifican).
   Única diferencia: fuera de la UE (N2) va sin bloque de IVA, como el OSS, porque la AEAT no admite tipo en N1/N2 (error 1237).
   Secretos: también vale `FACTURANTIA_EMPRESA_API_NOMBRE` (el nombre de la empresa EN LA API, no la razón social).
-- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (54 comprobaciones).
+- Facturantia API/consultas.php (solo lectura): la revisión diaria resuelve sola las «inciertas» (si existe, guarda su número;
+  si Facturantia confirma que no existe y el intento tiene más de 10 min, se reintenta) y actualiza el estado AEAT.
+  «Duplicate entry» con facturas_existentes adopta el número existente. El PDF se guarda como enlaces_descarga.pdf
+  (descarga directa firmada); el enlace del área de clientes (auid + PHPSESSID) queda como respaldo.
+- Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (60 comprobaciones) y `supabase/tests/codigos.test.js` (11).
 
 ## Cómo funciona
 - **Cuenta**: email + código de 6 cifras (sin contraseña, sin SMS). La sesión queda guardada en el móvil.

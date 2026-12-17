@@ -50,6 +50,12 @@ export async function issueInvoice(db: SupabaseClient, orderId: string, opts: { 
 
 // Emite una factura ya preparada (ordinaria o rectificativa) usando el bloqueo atómico.
 export async function emit(db: SupabaseClient, invoiceId: string, provider: string, paidAt: string | null, cfg: InvoicingCfg) {
+  // Facturantia pide no enviar en paralelo a la misma empresa: se espera (hasta ~20 s) a que acabe otra emisión en curso.
+  for (let i = 0; i < 10; i++) {
+    const { count } = await db.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'emitiendo').neq('id', invoiceId).gt('locked_until', new Date().toISOString());
+    if (!count) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
   const { data: inv, error: e2 } = await db.rpc('invoice_claim', { p_id: invoiceId });
   if (e2) throw e2;
   if (!inv?.id) return { skipped: 'ocupada_o_hecha' };
@@ -74,8 +80,8 @@ export async function emit(db: SupabaseClient, invoiceId: string, provider: stri
       date: new Date(), rect,
     });
     const doc = inv.tax_treatment === 'ue_b2b' && b.bill_vat_eu ? b.bill_vat_eu : b.bill_doc;
-    const pdf = cfg.auid ? pdfLink(cfg.auid, inv.external_id, doc, inv.ejercicio) : null;
-    await db.rpc('invoice_finish', { p_id: inv.id, p_outcome: 'emitida', p_http: r.status, p_msg: 'ok', p_number: r.number, p_qr: r.qr, p_pdf: pdf });
+    const pdf = r.pdf || (cfg.auid ? pdfLink(cfg.auid, inv.external_id, doc, inv.ejercicio) : null);
+    await db.rpc('invoice_finish', { p_id: inv.id, p_outcome: 'emitida', p_http: r.status, p_msg: r.existed ? 'ya existía en Facturantia: se guarda su número' : 'ok', p_number: r.number, p_qr: r.qr, p_pdf: pdf });
     await db.from('invoices').update({ aeat_status: r.aeat }).eq('id', inv.id);
     const expected = inv.serie || cfg.serie; // si la serie no existe o no está activa, Facturantia usa la general
     if (expected && !String(r.number).startsWith(expected)) {

@@ -43,8 +43,8 @@
     };
     $('#otp').onclick = async function () {
       var em = $('#em').value.trim(); if (!em) return note($('#ml'), 'Escribe tu email.');
-      var r = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: false } });
-      if (r.error) return note($('#ml'), r.error.message);
+      var r = await sb.functions.invoke('codigo', { body: { email: em, crear: false } });
+      if (r.error) { var d = null; try { d = await r.error.context.json(); } catch (e) {} return note($('#ml'), { espera_un_minuto: 'Espera un minuto antes de pedir otro código.', demasiados_codigos: 'Demasiados códigos. Prueba dentro de un rato.' }[d && d.error] || 'No se ha podido enviar el código.'); }
       main.innerHTML = '<div class="card" style="max-width:460px;margin:40px auto"><h2>Código enviado</h2><p class="muted">Escribe el código que te ha llegado a ' + esc(em) + '.</p><form id="fc"><div class="f"><input id="cd" class="code-in" inputmode="numeric" autocomplete="one-time-code" required></div><div id="mc"></div><button class="btn full">Entrar</button></form></div>';
       $('#fc').onsubmit = async function (e) {
         e.preventDefault();

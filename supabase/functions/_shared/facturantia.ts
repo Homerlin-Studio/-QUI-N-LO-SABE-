@@ -158,6 +158,13 @@ export async function downloadPdf(link: string): Promise<{ bytes: ArrayBuffer; f
   const origin = new URL(AFC()).origin;
   let cur = new URL(link);
   if (cur.origin !== origin) throw new Error('enlace de factura no válido');
+  // Enlace firmado de descarga directa (enlaces_descarga.pdf): se abre sin cabeceras ni cookies.
+  if (cur.pathname.endsWith('/API/descargas.php')) {
+    const r = await fetch(cur, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok || !(r.headers.get('content-type') || '').includes('application/pdf')) { await r.body?.cancel(); throw new Error('Facturantia no devolvió el PDF (' + r.status + ')'); }
+    const filename = (r.headers.get('content-disposition') || '').match(/filename="?([^";]+)"?/i)?.[1] || 'factura.pdf';
+    return { bytes: await r.arrayBuffer(), filename };
+  }
   let cookie = '';
   for (let i = 0; i < 3; i++) {
     const r = await fetch(cur.toString(), { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
@@ -179,6 +186,34 @@ export async function downloadPdf(link: string): Promise<{ bytes: ArrayBuffer; f
   return { bytes: await p.arrayBuffer(), filename };
 }
 
+const headers = (ejercicio: string) => ({
+  'X-Usuario-Email': env('FACTURANTIA_EMAIL'), 'X-Token': env('FACTURANTIA_TOKEN'), 'X-Empresa-Nombre': empresa(), 'X-Empresa-Ejercicio': ejercicio,
+});
+const pdfOf = (d: Record<string, any>, ext: string): string | null => d?.enlaces_descarga?.[ext]?.pdf ?? d?.enlaces_descarga?.pdf ?? null;
+
+// Consulta de solo lectura de una factura emitida por su external_id (API/consultas.php).
+// { found: false } solo si Facturantia responde 404 «no se ha encontrado»; cualquier otro fallo lanza.
+export async function lookupInvoice(externalId: string, ejercicio: string): Promise<
+  { found: false } | { found: true; number: string; qr: string | null; pdf: string | null; aeat: string; error: string | null }> {
+  const u = new URL(env('FACTURANTIA_CONSULTAS_URL', 'https://www.facturantia.com/API/consultas.php'));
+  u.searchParams.set('tipo', 'factura'); u.searchParams.set('external_id', externalId);
+  const r = await fetch(u, { headers: headers(ejercicio), signal: AbortSignal.timeout(20000) });
+  const d = await r.json().catch(() => null);
+  if (r.status === 404 && d && /no se ha encontrado/i.test(String(d.error || ''))) return { found: false };
+  if (!r.ok || !d?.factura?.numero_factura) throw new Error(`consulta a Facturantia fallida (${r.status}): ${String(d?.error || '').slice(0, 200)}`);
+  const f = d.factura;
+  return { found: true, number: f.numero_factura, qr: f.enlace_qr ?? null, pdf: f.enlaces_descarga?.pdf ?? null, aeat: aeatFromText(f.estado_aeat), error: f.descripcion_error || null };
+}
+
+// estado_aeat de las consultas: CORRECTA, RECHAZADA, ACEPTADA CON ERRORES, NO SE ENVÍA…
+export function aeatFromText(t: unknown) {
+  const v = String(t || '').toUpperCase();
+  if (v.includes('RECHAZ')) return 'rechazada';
+  if (v.includes('ERROR')) return 'aceptada_con_errores';
+  if (v === 'CORRECTA' || v.includes('ACEPTAD')) return 'aceptada';
+  return 'desconocido';
+}
+
 // Error con resultado incierto (timeout, corte de red, error 5xx): la factura pudo emitirse. No se reintenta a ciegas.
 export class Uncertain extends Error {}
 
@@ -191,14 +226,7 @@ export async function emitInvoice(o: InvoiceInput, timeoutMs = Number(env('FACTU
     res = await fetch(env('FACTURANTIA_API_URL', 'https://www.facturantia.com/API/proformas_receptor.php'), {
       method: 'POST',
       signal: ctrl.signal,
-      headers: {
-        'Content-Type': 'application/xml',
-        'X-Usuario-Email': env('FACTURANTIA_EMAIL'),
-        'X-Token': env('FACTURANTIA_TOKEN'),
-        'X-Empresa-Nombre': empresa(),
-        'X-Empresa-Ejercicio': o.ejercicio,
-        'X-Accion': 'emitir',
-      },
+      headers: { ...headers(o.ejercicio), 'Content-Type': 'application/xml', 'X-Accion': 'emitir' },
       body: xml,
     });
     text = await res.text();
@@ -210,14 +238,22 @@ export async function emitInvoice(o: InvoiceInput, timeoutMs = Number(env('FACTU
   try { data = JSON.parse(text); } catch { throw new Uncertain('respuesta no válida de Facturantia: ' + text.slice(0, 200)); }
   if (!res.ok || data.estado_envio_facturantia !== 'CORRECTO') {
     const msg = String(data.error || data.mensaje_error || data.mensaje_atencion || text || res.status).slice(0, 500);
-    // Ya existe una factura con ese external_id: seguramente se emitió en un intento anterior sin respuesta.
-    if (/duplicate entry|duplicad/i.test(msg)) throw new Uncertain('Facturantia dice que ya existe ' + o.externalId + ': comprobar y resolver a mano (' + msg + ')');
+    // Ya existe una factura con ese external_id (se emitió en un intento anterior sin respuesta): se adopta su número.
+    if (/duplicate entry|duplicad/i.test(msg)) {
+      const existing = data.facturas_existentes?.[o.externalId];
+      if (!existing) throw new Uncertain('Facturantia dice que ya existe ' + o.externalId + ' pero no da su número: comprobar a mano');
+      const l = await lookupInvoice(o.externalId, o.ejercicio).catch(() => null);
+      const info = l && l.found ? l : null;
+      return { number: String(existing), qr: info?.qr ?? null, pdf: info?.pdf ?? null, status: res.status, aeat: info?.aeat ?? 'desconocido', existed: true };
+    }
     throw new Error(msg);
   }
   const number = data.numeros_facturas?.[o.externalId] ?? null;
   const qr = data.enlaces_qr?.[o.externalId] ?? null;
   if (!number) throw new Uncertain('Facturantia no devolvió número para ' + o.externalId);
-  return { number: number as string, qr: qr as string | null, status: res.status, aeat: aeatStatus(data) };
+  let pdf = pdfOf(data, o.externalId), aeat = aeatStatus(data);
+  if (!pdf) { const l = await lookupInvoice(o.externalId, o.ejercicio).catch(() => null); if (l?.found) { pdf = l.pdf; if (aeat === 'desconocido') aeat = l.aeat; } }
+  return { number: number as string, qr: qr as string | null, status: res.status, aeat, pdf, existed: false };
 }
 
 // Estado en Hacienda (Verifactu) según la respuesta de Facturantia.

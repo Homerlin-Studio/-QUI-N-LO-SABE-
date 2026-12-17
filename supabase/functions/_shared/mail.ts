@@ -6,7 +6,7 @@ export async function sendMail(db: SupabaseClient, kind: string, to: string, sub
   const key = env('RESEND_API_KEY');
   let ok = false;
   if (key) {
-    const r = await fetch('https://api.resend.com/emails', {
+    const r = await fetch(env('RESEND_API_URL', 'https://api.resend.com/emails'), {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ from: env('MAIL_FROM', '¿Quién lo sabe? <hola@tvshow.es>'), to: [to], subject, html, reply_to: env('MAIL_REPLY_TO', 'info@homerlin.com') }),

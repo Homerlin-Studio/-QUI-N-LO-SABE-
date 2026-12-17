@@ -1,17 +1,44 @@
 // Reconciliación (la lanza la revisión diaria): recupera cobros cuyo aviso no llegó y facturas que faltan.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { configured, lookupInvoice } from './facturantia.ts';
 import { fulfill } from './fulfill.ts';
 import { issueInvoice } from './invoicing.ts';
 import { paypalCapture, paypalGet } from './paypal.ts';
 import { env, STRIPE_API } from './util.ts';
 
 export async function reconcile(db: SupabaseClient) {
-  const out = { pagos_recuperados: 0, cancelados: 0, facturas: 0, inciertas_por_bloqueo: 0, errores: [] as string[] };
+  const out = { pagos_recuperados: 0, cancelados: 0, facturas: 0, inciertas_por_bloqueo: 0, inciertas_resueltas: 0, errores: [] as string[] };
 
   // 1) Una emisión que se quedó a medias (proceso cortado) pudo llegar a Facturantia: pasa a «incierta».
   const { data: stale } = await db.from('invoices').update({ status: 'incierta', last_error: 'emisión interrumpida: comprobar en Facturantia', locked_until: null })
     .eq('status', 'emitiendo').lt('locked_until', new Date().toISOString()).select('id');
   out.inciertas_por_bloqueo = stale?.length || 0;
+
+  // 1b) Facturas inciertas: se consulta en Facturantia (solo lectura). Si existe, se guarda su número; si Facturantia
+  //     confirma que no existe (y hace más de 10 min del intento), vuelve a «error» y se reintenta con el mismo external_id.
+  out.inciertas_resueltas = 0;
+  if (configured()) {
+    const { data: uns } = await db.from('invoices').select('id, external_id, ejercicio').eq('status', 'incierta').limit(30);
+    for (const i of uns || []) {
+      try {
+        const l = await lookupInvoice(i.external_id, i.ejercicio);
+        if (l.found) { await db.rpc('invoice_auto_resolve', { p_id: i.id, p_number: l.number, p_qr: l.qr, p_pdf: l.pdf, p_aeat: l.aeat }); out.inciertas_resueltas++; }
+        else {
+          const { data: last } = await db.from('invoice_attempts').select('at').eq('invoice_id', i.id).order('at', { ascending: false }).limit(1).maybeSingle();
+          if (!last || Date.now() - new Date(last.at).getTime() > 10 * 60e3) { await db.rpc('invoice_mark_missing', { p_id: i.id }); out.inciertas_resueltas++; }
+        }
+      } catch (e) { out.errores.push('consulta ' + i.external_id + ': ' + String((e as Error).message || e).slice(0, 120)); }
+    }
+    // Estado en Hacienda de las emitidas recientes que aún no lo tienen claro.
+    const { data: unk } = await db.from('invoices').select('id, external_id, ejercicio, pdf_ref').eq('status', 'emitida').or('aeat_status.is.null,aeat_status.eq.desconocido')
+      .gt('issued_at', new Date(Date.now() - 10 * 86400e3).toISOString()).limit(30);
+    for (const i of unk || []) {
+      try {
+        const l = await lookupInvoice(i.external_id, i.ejercicio);
+        if (l.found) await db.from('invoices').update({ aeat_status: l.aeat, ...(l.pdf && !String(i.pdf_ref || '').includes('/API/descargas.php') ? { pdf_ref: l.pdf } : {}) }).eq('id', i.id);
+      } catch { /* se intentará mañana */ }
+    }
+  }
 
   // 2) Pedidos pendientes de los últimos 3 días: se pregunta al proveedor si están cobrados.
   const since = new Date(Date.now() - 3 * 86400e3).toISOString(), before = new Date(Date.now() - 15 * 60e3).toISOString();

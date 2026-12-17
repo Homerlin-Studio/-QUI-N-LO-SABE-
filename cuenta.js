@@ -34,7 +34,10 @@
       sin_sesion: 'Tu sesión ha caducado. Vuelve a entrar.', tienda_cerrada: 'La tienda aún no está abierta.',
       faltan_datos: 'Faltan datos de facturación.', condiciones: 'Tienes que aceptar las condiciones.',
       ya_tiene_licencia: 'Ya tienes la licencia activa.', metodo_no_disponible: 'Ese método de pago no está disponible ahora.',
-      bloqueado: 'Tu cuenta está bloqueada. Escríbenos.'
+      bloqueado: 'Tu cuenta está bloqueada. Escríbenos.',
+      espera_un_minuto: 'Ya te hemos enviado un código hace nada. Espera un minuto antes de pedir otro.',
+      demasiados_codigos: 'Has pedido demasiados códigos. Prueba dentro de un rato.',
+      email_no_valido: 'Revisa el email.', correo_no_enviado: 'No hemos podido enviarte el correo. Prueba en unos minutos.'
     };
     if (map[m]) return map[m];
     if (/rate limit|too many|security purposes/i.test(m)) return 'Has pedido varios códigos seguidos. Espera un minuto y vuelve a intentarlo.';
@@ -53,6 +56,14 @@
   function busy(btn, on) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.t = btn.innerHTML; btn.innerHTML = '<span class="spin"></span>'; } else if (btn.dataset.t) btn.innerHTML = btn.dataset.t; }
   function msg(el, text, kind) { el.innerHTML = text ? '<div class="msg ' + (kind || 'err') + '">' + text + '</div>' : ''; }
 
+  // Pide el código de acceso a nuestra función (lo envía con Resend). Devuelve { error } como supabase-js.
+  async function sendCode(email) {
+    var r = await sb.functions.invoke('codigo', { body: { email: email, crear: true } });
+    if (!r.error) return {};
+    var d = null; try { d = await r.error.context.json(); } catch (e) {}
+    return { error: { message: (d && d.error) || r.error.message } };
+  }
+
   // ------------------------------------------------------------ entrar
   function loginView(email) {
     who.textContent = ''; logoutBtn.classList.add('hidden');
@@ -65,7 +76,7 @@
       e.preventDefault();
       var em = $('#em').value.trim().toLowerCase(), b = e.submitter || this.querySelector('button');
       busy(b, true); msg($('#m1'), '');
-      var r = await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: true } });
+      var r = await sendCode(em);
       busy(b, false);
       if (r.error) return msg($('#m1'), errText(r.error));
       codeView(em);
@@ -77,7 +88,7 @@
       '<div id="m2"></div><button class="btn full">Entrar</button></form><p class="small"><button class="link" id="back">Cambiar de email</button> · <button class="link" id="again">Enviar otro código</button></p></div>';
     $('#cd').focus();
     $('#back').onclick = function () { loginView(email); };
-    $('#again').onclick = async function () { var r = await sb.auth.signInWithOtp({ email: email }); msg($('#m2'), r.error ? errText(r.error) : 'Código enviado de nuevo.', r.error ? 'err' : 'info'); };
+    $('#again').onclick = async function () { var r = await sendCode(email); msg($('#m2'), r.error ? errText(r.error) : 'Código enviado de nuevo.', r.error ? 'err' : 'info'); };
     $('#f2').onsubmit = async function (e) {
       e.preventDefault();
       var b = this.querySelector('button'); busy(b, true); msg($('#m2'), '');
