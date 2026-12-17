@@ -10,6 +10,7 @@ Deno.serve(async (req) => {
   const cron = await secret('CRON_SECRET', db);
   if (!cron || req.headers.get('x-cron-secret') !== cron) return json({ error: 'no' }, 401);
   await db.from('tv_pairings').delete().lt('expires_at', new Date(Date.now() - 86400e3).toISOString());
+  await db.from('otp_requests').delete().lt('at', new Date(Date.now() - 2 * 86400e3).toISOString());
 
   const rec = await reconcile(db);
   const { data: u, error } = await db.rpc('_usage');

@@ -18,7 +18,6 @@ begin
   if (select count(*) from otp_requests where email = lower(p_email) and at > now() - interval '1 hour') >= 5 then return 'demasiados_codigos'; end if;
   if (select count(*) from otp_requests where ip = p_ip and at > now() - interval '1 hour') >= 20 then return 'demasiados_codigos'; end if;
   insert into otp_requests (email, ip) values (lower(p_email), p_ip);
-  delete from otp_requests where at < now() - interval '2 days';
   return 'ok';
 end $$;
 
