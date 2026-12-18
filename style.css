@@ -629,7 +629,7 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .cfg-txt b{font-family:var(--disp);font-weight:400;font-size:36px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cfg-tags{display:flex;gap:8px;flex-wrap:wrap}
 .cfg-tag{font-size:18px;font-weight:900;padding:3px 12px;border-radius:99px;background:rgba(255,255,255,.1);white-space:nowrap}
-.cfg-tag.k-cam{background:rgba(255,77,94,.3)}.cfg-tag.k-voz{background:rgba(180,108,255,.3)}.cfg-tag.k-mov{background:rgba(34,224,208,.25)}
+.cfg-tag.k-cam{background:rgba(255,77,94,.3)}.cfg-tag.k-dib{background:rgba(255,197,49,.3)}.cfg-tag.k-voz{background:rgba(180,108,255,.3)}.cfg-tag.k-mov{background:rgba(34,224,208,.25)}
 .cfg-tag.min3{background:rgba(255,159,28,.3)}.cfg-tag.skipt{background:var(--coral);color:#fff}
 .cfg-row button{flex:none;border:0;border-radius:18px;font-weight:900;background:rgba(255,255,255,.1);box-shadow:0 0 0 3px rgba(255,255,255,.18) inset;transition:transform .15s,box-shadow .15s}
 .cfg-tog{width:170px;height:64px;font-size:24px}
@@ -712,3 +712,48 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .tw-step{margin-top:-14px;min-width:46px;padding:2px 10px;border-radius:999px;background:#0b0f2b;box-shadow:0 0 0 3px var(--pc);font-family:var(--disp);font-size:28px;text-align:center;line-height:1.2}
 .tw-crown{position:absolute;top:-52px;font-size:52px;animation:risaBob 1.6s ease-in-out infinite;filter:drop-shadow(0 0 16px rgba(255,210,63,.8))}
 .tw-name{height:60px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:var(--pc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 20px color-mix(in srgb,var(--pc) 50%,transparent)}
+
+/* ---------- Adivina mi dibujo ---------- */
+.dib-play{position:absolute;left:96px;right:96px;top:150px;bottom:300px;display:flex;align-items:center;justify-content:center;gap:56px}
+.dib-paper{position:relative;height:100%;aspect-ratio:1;border-radius:28px;background:#fff;box-shadow:0 0 0 8px var(--gold),0 0 90px rgba(255,210,63,.35);overflow:hidden;flex:none}
+.dib-paper canvas{display:block;width:100%;height:100%}
+.dib-who{position:absolute;left:16px;top:14px;display:flex;align-items:center;gap:10px;padding:6px 18px 6px 6px;border-radius:999px;background:rgba(13,18,56,.85);font-weight:900;font-size:26px;color:#fff}
+.dib-who .ava{width:44px;height:44px;font-size:22px}
+.dib-side{width:720px;align-self:center;padding:28px 32px 30px}
+.dib-q{font-family:var(--disp);font-size:64px;color:var(--gold);text-align:center;margin-bottom:18px}
+.dib-side .opts{margin:0}
+.dib-side .opt{font-size:38px;padding:14px 20px}
+.dib-res{margin-bottom:20px;padding:14px 20px;border-radius:22px;text-align:center;font-family:var(--disp);font-size:42px;line-height:1.15;background:rgba(255,255,255,.08)}
+.dib-res b{font-weight:400;color:var(--pc,#fff)}
+.dib-res.ok{box-shadow:0 0 0 5px #7dff9a inset}
+.dib-res.bad{box-shadow:0 0 0 5px var(--coral) inset}
+.dib-gallery{position:absolute;left:96px;right:96px;top:262px;bottom:262px;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:22px 30px}
+.dib-gallery.award{top:220px;align-items:flex-end}
+.dib-card{position:relative;margin:0;display:flex;flex-direction:column;align-items:center;gap:8px}
+.dib-card canvas{display:block;width:210px;height:210px;border-radius:20px;background:#fff;box-shadow:0 0 0 6px var(--pc)}
+.dib-card.win canvas{width:420px;height:420px}
+.dib-gallery.award .dib-card:not(.win) canvas{width:170px;height:170px}
+.dib-gallery.award .dib-card:not(.win) figcaption b{font-size:26px}
+.dib-card figcaption{display:flex;flex-direction:column;align-items:center;line-height:1.1}
+.dib-card figcaption b{font-family:var(--disp);font-weight:400;font-size:34px;color:var(--pc)}
+.dib-card figcaption small{font-size:22px;font-weight:800;color:var(--muted)}
+.dib-card.win canvas{box-shadow:0 0 0 8px var(--gold),0 0 90px rgba(255,210,63,.6);animation:dibWin 1.4s ease-in-out infinite}
+.dib-crown{position:absolute;top:-58px;font-size:64px;font-style:normal;z-index:2;animation:risaBob 1.6s ease-in-out infinite;filter:drop-shadow(0 0 16px rgba(255,210,63,.8))}
+@keyframes dibWin{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+
+html.phone .dib-ph{flex:1;display:flex;flex-direction:column;gap:10px}
+html.phone .dib-top{display:flex;align-items:center;gap:12px;font-size:17px;font-weight:800}
+html.phone .dib-top b{color:var(--gold);font-size:22px}
+html.phone .dib-top .tbar{flex:1;margin:0}
+html.phone .dib-cv{display:block;width:100%;aspect-ratio:1;border-radius:18px;background:#fff;touch-action:none;box-shadow:0 0 0 4px var(--gold)}
+html.phone .dib-cv.off{opacity:.5}
+html.phone .dib-tools{display:flex;flex-direction:column;gap:10px}
+html.phone .dib-cols{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+html.phone .dib-col{aspect-ratio:1;border-radius:50%;border:3px solid rgba(255,255,255,.25);background:var(--dc);font-size:20px;padding:0}
+html.phone .dib-col.eraser{background:#fff}
+html.phone .dib-col.on{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold);transform:scale(1.08)}
+html.phone .dib-row{display:flex;gap:8px}
+html.phone .dib-w{flex:none;width:52px;height:52px;border-radius:14px;border:3px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);display:grid;place-items:center;padding:0}
+html.phone .dib-w i{display:block;border-radius:50%;background:#fff}
+html.phone .dib-w.on{border-color:var(--gold)}
+html.phone .dib-act{flex:1;min-height:52px;border:0;border-radius:14px;background:rgba(255,255,255,.12);color:#fff;font-weight:900;font-size:16px}
