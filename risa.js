@@ -48,7 +48,7 @@ window.QLSRisa = (function () {
   // Arranca cámara + detector (tras el toque en «Activar cámara»). Devuelve true si todo va.
   async function begin(t, sender, selfie) {
     take = t; send = sender; facing = selfie ? 'user' : 'environment';
-    base = []; laughed = null; over = 0; faceSince = 0;
+    base = []; laughed = null; over = 0; faceSince = 0; params();
     try {
       await Promise.all([camOn(), load()]);
     } catch (e) { stop(); return false; }
@@ -63,9 +63,18 @@ window.QLSRisa = (function () {
   const active = () => take != null && !box.hidden;
 
   // Sensibilidad. Una sonrisa leve con la boca cerrada ya da 0,3-0,5 en mouthSmile; una carcajada, 0,8-1.
-  const RISE = 0.14;            // cuánto debe subir sobre su «cara seria» para contar como risa
-  const THR_MIN = 0.24, THR_MAX = 0.5;
-  const HOLD = 250;             // ms seguidos por encima del umbral
+  // risometro.html (página de pruebas) puede guardar otros valores en este móvil (localStorage qls-risa).
+  const DEF = {
+    rise: 0.14,   // cuánto debe subir sobre su «cara seria» para contar como risa
+    min: 0.24, max: 0.5, // límites del umbral
+    hold: 250,    // ms seguidos por encima del umbral
+    cheek: 0.3, eyes: 0.1, jaw: 0.2, // cuánto suman mejillas, ojos y boca abierta
+  };
+  let P = DEF;
+  function params() {
+    try { P = Object.assign({}, DEF, JSON.parse(localStorage.getItem('qls-risa') || '{}')); } catch (e) { P = DEF; }
+    return P;
+  }
   function score(cats) {
     const g = (n) => { const c = cats.find((x) => x.categoryName === n); return c ? c.score : 0; };
     const l = g('mouthSmileLeft'), r = g('mouthSmileRight');
@@ -75,7 +84,7 @@ window.QLSRisa = (function () {
     // en proporción a la sonrisa que ya haya: así hablar, bostezar o entornar los ojos solos no cuentan.
     const cheek = (g('cheekSquintLeft') + g('cheekSquintRight')) / 2;
     const eyes = (g('eyeSquintLeft') + g('eyeSquintRight')) / 2;
-    const extra = Math.min(1, s / 0.2) * (cheek * 0.3 + eyes * 0.1 + g('jawOpen') * 0.2);
+    const extra = Math.min(1, s / 0.2) * (cheek * P.cheek + eyes * P.eyes + g('jawOpen') * P.jaw);
     return Math.min(1, s + extra);
   }
   function loop(now) {
@@ -113,13 +122,13 @@ window.QLSRisa = (function () {
     if (phase === 'risaPlay') {
       if (!thr || base.length) {
         const b = base.length ? base.slice().sort((a, c) => a - c)[Math.floor(base.length / 2)] : 0.08;
-        thr = Math.max(THR_MIN, Math.min(THR_MAX, b + RISE)); base = [];
+        thr = Math.max(P.min, Math.min(P.max, b + P.rise)); base = [];
       }
       if (laughed == null) {
         // Histéresis: el contador no se reinicia por un fotograma que baje un pelo del umbral.
         if (face && smile >= thr) over = over || now;
         else if (!face || smile < thr * 0.85) over = 0;
-        if (over && now - over >= HOLD) laughed = snap() || '';
+        if (over && now - over >= P.hold) laughed = snap() || '';
       }
       if (laughed != null && now - lastLaugh > 500) { lastLaugh = now; send({ t: 'risaLaugh', take, pic: laughed || undefined }); }
     }
@@ -147,5 +156,5 @@ window.QLSRisa = (function () {
       : S.phase === 'risaCount' ? v + ': ¡cara seria!' : 'Que no salga de la imagen. Si sonríe, ¡ganas!';
   }
 
-  return { load, begin, stop, update, active, get take() { return take; } };
+  return { DEF, score, params, load, begin, stop, update, active, get take() { return take; } };
 })();

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Risómetro · pruebas</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#070b1e;--ink:#f7f5ff;--muted:#aab0d6;--coral:#ff4d5e;--gold:#ffd23f;--green:#2ad17f;--disp:'Lilita One','Arial Rounded MT Bold',sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(ellipse at top,#1b2466,var(--bg) 60%);color:var(--ink);font-family:Nunito,system-ui,sans-serif;padding:calc(12px + env(safe-area-inset-top)) 14px 40px;max-width:640px;margin:0 auto}
+  h1{font-family:var(--disp);font-weight:400;color:var(--gold);font-size:34px;margin:0 0 4px}
+  .sub{color:var(--muted);font-weight:700;margin:0 0 12px;font-size:15px}
+  button{font:900 17px Nunito,system-ui,sans-serif;border:0;border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.12);color:var(--ink)}
+  button.go{background:var(--gold);color:#1a1300}
+  button:disabled{opacity:.5}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+  .row button{flex:1}
+  .view{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:4/3;box-shadow:0 0 0 3px var(--gold)}
+  .view video{width:100%;height:100%;object-fit:cover}
+  .view video.mirror{transform:scaleX(-1)}
+  .face{position:absolute;left:50%;top:10px;transform:translateX(-50%);white-space:nowrap;background:var(--coral);font-weight:900;font-size:14px;padding:5px 12px;border-radius:99px}
+  .face.ok{background:var(--green);color:#04230f}
+  .flash{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-family:var(--disp);font-size:64px;color:var(--gold);background:rgba(255,77,94,.55);text-shadow:0 4px 0 #000}
+  .flash.on{display:flex}
+  .bar{position:relative;height:42px;border-radius:12px;background:rgba(255,255,255,.1);margin:14px 0 6px;overflow:hidden}
+  .bar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--green),var(--gold),var(--coral))}
+  .bar .mk{position:absolute;top:0;bottom:0;width:3px}
+  .bar .thr{background:#fff}
+  .bar .base{background:#5aa9ff}
+  .legend{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);font-weight:800}
+  .legend b{color:var(--ink)}
+  .state{font-family:var(--disp);font-size:24px;text-align:center;margin:10px 0;min-height:30px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+  td{padding:3px 6px;border-bottom:1px solid rgba(255,255,255,.08)}
+  td:last-child{text-align:right;font-variant-numeric:tabular-nums;font-weight:900}
+  h2{font-size:15px;text-transform:uppercase;letter-spacing:2px;color:var(--gold);margin:22px 0 6px}
+  .sl{margin:10px 0}
+  .sl label{display:flex;justify-content:space-between;font-weight:800;font-size:15px}
+  .sl small{display:block;color:var(--muted);font-weight:700;font-size:13px}
+  .sl input{width:100%}
+  .note{color:var(--muted);font-size:14px;font-weight:700}
+  .ok-t{color:var(--green);font-weight:900}
+  code{background:rgba(255,255,255,.1);padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+</style>
+</head>
+<body>
+<h1>Risómetro · pruebas</h1>
+<p class="sub">Prueba la detección de risa con tu móvil, ajusta la sensibilidad y guárdala para el juego.</p>
+
+<div class="row"><button class="go" id="start">📷 Activar cámara</button><button id="flip" disabled>🔄 Cambiar cámara</button></div>
+<div class="view"><video playsinline muted autoplay></video><div class="face" id="face">Cámara apagada</div><div class="flash" id="flash">¡RISA!</div></div>
+
+<div class="bar"><i id="lvl"></i><span class="mk base" id="mkBase"></span><span class="mk thr" id="mkThr"></span></div>
+<div class="legend"><span>Valor <b id="vScore">0,00</b></span><span style="color:#5aa9ff">Cara seria <b id="vBase">–</b></span><span>Umbral <b id="vThr">–</b></span></div>
+<div class="state" id="state">Primero activa la cámara</div>
+<div class="row"><button class="go" id="calib" disabled>😐 Medir cara seria (3 s)</button><button id="reset" disabled>↺ Otra vez</button></div>
+<p class="note">Igual que en el juego: primero mide la cara seria (3 s sin sonreír) y luego intenta hacerla reír. La línea azul es su cara seria y la blanca, el umbral que hay que pasar.</p>
+
+<h2>Lo que ve el detector</h2>
+<table id="tbl"></table>
+
+<h2>Sensibilidad</h2>
+<div id="sliders"></div>
+<div class="row"><button class="go" id="save">💾 Usar en el juego (este móvil)</button><button id="def">Valores por defecto</button></div>
+<p class="note" id="saved"></p>
+<p class="note">Si unos valores te convencen, mándame esta línea y los dejo para todos los móviles:<br><code id="code"></code></p>
+
+<script>
+// Página de pruebas del risómetro. La puntuación replica score() de risa.js: si cambias una, cambia la otra.
+(function () {
+  const BASE = new URL('vendor/mediapipe/', location.href).href;
+  const DEF = { rise: 0.14, min: 0.24, max: 0.5, hold: 250, cheek: 0.3, eyes: 0.1, jaw: 0.2 };
+  const SL = [
+    ['rise', 'Subida sobre la cara seria', 'Más bajo = más sensible', 0.04, 0.4, 0.01],
+    ['min', 'Umbral mínimo', 'Nunca salta por debajo de esto', 0.1, 0.6, 0.01],
+    ['max', 'Umbral máximo', 'Para quien ya pone «cara seria» sonriendo', 0.3, 0.9, 0.01],
+    ['hold', 'Tiempo sostenido (ms)', 'Cuánto debe durar por encima del umbral', 100, 800, 50],
+    ['cheek', 'Peso de las mejillas', 'Mejillas que suben al reír', 0, 0.8, 0.05],
+    ['eyes', 'Peso de los ojos', 'Ojos que se achinan', 0, 0.6, 0.05],
+    ['jaw', 'Peso de la boca abierta', 'Boca que se abre al reír', 0, 0.6, 0.05],
+  ];
+  let P;
+  try { P = Object.assign({}, DEF, JSON.parse(localStorage.getItem('qls-risa') || '{}')); } catch (e) { P = Object.assign({}, DEF); }
+  const $ = (id) => document.getElementById(id);
+  const fmt = (v) => v.toFixed(2).replace('.', ',');
+  const video = document.querySelector('video');
+  let lm = null, stream = null, facing = 'user', smile = 0, face = false, last = 0, raw = {};
+  let base = null, sampling = null, over = 0, laughT0 = 0, laughed = false, flashT = 0;
+
+  // ---------- Deslizadores ----------
+  const sl = $('sliders');
+  SL.forEach(([k, name, help, a, b, st]) => {
+    const d = document.createElement('div'); d.className = 'sl';
+    d.innerHTML = '<label>' + name + ' <span id="o_' + k + '"></span></label><small>' + help + '</small><input type="range" id="i_' + k + '" min="' + a + '" max="' + b + '" step="' + st + '">';
+    sl.appendChild(d);
+    const inp = d.querySelector('input');
+    inp.value = P[k];
+    inp.addEventListener('input', () => { P[k] = Number(inp.value); show(); });
+  });
+  function show() {
+    SL.forEach(([k]) => { $('o_' + k).textContent = k === 'hold' ? P[k] + ' ms' : fmt(P[k]); $('i_' + k).value = P[k]; });
+    $('code').textContent = JSON.stringify(P);
+  }
+  show();
+  $('save').onclick = () => { localStorage.setItem('qls-risa', JSON.stringify(P)); $('saved').innerHTML = '<span class="ok-t">Guardado.</span> El reto «No te rías» usará estos valores cuando este móvil sea el que apunta con la cámara.'; };
+  $('def').onclick = () => { P = Object.assign({}, DEF); localStorage.removeItem('qls-risa'); show(); $('saved').textContent = 'Vuelve a los valores por defecto (también en el juego de este móvil).'; };
+
+  // ---------- Cámara y detector ----------
+  async function camOn() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+    video.srcObject = stream; video.classList.toggle('mirror', facing === 'user');
+    try { await video.play(); } catch (e) {}
+  }
+  async function load() {
+    const V = await import(BASE + 'vision_bundle.mjs');
+    const files = await V.FilesetResolver.forVisionTasks(BASE.replace(/\/$/, ''));
+    const opts = (delegate) => ({ baseOptions: { modelAssetPath: BASE + 'face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
+    try { return await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
+    catch (e) { return await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+  }
+  $('start').onclick = async () => {
+    $('start').disabled = true; $('start').textContent = 'Preparando…';
+    try { [, lm] = await Promise.all([camOn(), lm ? Promise.resolve(lm) : load()]); }
+    catch (e) { $('start').disabled = false; $('start').textContent = '📷 Activar cámara'; $('state').textContent = 'No he podido abrir la cámara: revisa el permiso'; return; }
+    $('start').textContent = '✓ Cámara activa'; $('flip').disabled = false; $('calib').disabled = false; $('reset').disabled = false;
+    $('state').textContent = 'Pulsa «Medir cara seria»';
+    requestAnimationFrame(loop);
+  };
+  $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; camOn().catch(() => {}); };
+
+  function score(cats) {
+    const g = (n) => { const c = cats.find((x) => x.categoryName === n); return c ? c.score : 0; };
+    const l = g('mouthSmileLeft'), r = g('mouthSmileRight');
+    const s = Math.max((l + r) / 2, Math.max(l, r) * 0.8);
+    const cheek = (g('cheekSquintLeft') + g('cheekSquintRight')) / 2;
+    const eyes = (g('eyeSquintLeft') + g('eyeSquintRight')) / 2;
+    const jaw = g('jawOpen');
+    raw = { 'Sonrisa izquierda': l, 'Sonrisa derecha': r, 'Sonrisa (cuenta)': s, 'Mejillas': cheek, 'Ojos achinados': eyes, 'Boca abierta': jaw };
+    const extra = Math.min(1, s / 0.2) * (cheek * P.cheek + eyes * P.eyes + jaw * P.jaw);
+    return Math.min(1, s + extra);
+  }
+  const thr = () => base == null ? null : Math.max(P.min, Math.min(P.max, base + P.rise));
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (!lm || !stream || video.readyState < 2 || now - last < 70) return;
+    last = now;
+    let r = null;
+    try { r = lm.detectForVideo(video, now); } catch (e) { return; }
+    const cats = r && r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
+    face = !!cats;
+    const v = cats ? score(cats) : 0;
+    smile = face ? smile * 0.4 + v * 0.6 : 0;
+    tick();
+  }
+
+  function tick() {
+    const t = Date.now(), T = thr();
+    $('face').textContent = face ? '✓ Cara detectada' : 'No veo la cara';
+    $('face').classList.toggle('ok', face);
+    if (sampling) {
+      if (face) sampling.v.push(smile);
+      const left = Math.ceil((sampling.end - t) / 1000);
+      $('state').textContent = '😐 Cara seria… ' + Math.max(0, left);
+      if (t >= sampling.end) {
+        const a = sampling.v.sort((x, y) => x - y); sampling = null;
+        base = a.length ? a[Math.floor(a.length / 2)] : 0.08;
+        laughed = false; over = 0; laughT0 = t;
+        $('state').textContent = 'Ahora, ¡a reír!';
+      }
+    } else if (T != null && !laughed) {
+      if (face && smile >= T) over = over || t;
+      else if (!face || smile < T * 0.85) over = 0;
+      if (over && t - over >= P.hold) {
+        laughed = true; flashT = t;
+        $('state').textContent = '😂 Risa detectada (' + ((t - laughT0) / 1000).toFixed(1).replace('.', ',') + ' s)';
+      }
+    }
+    $('flash').classList.toggle('on', laughed && t - flashT < 1500);
+    $('lvl').style.width = Math.round(smile * 100) + '%';
+    $('vScore').textContent = fmt(smile);
+    $('vBase').textContent = base == null ? '–' : fmt(base);
+    $('vThr').textContent = T == null ? '–' : fmt(T);
+    $('mkBase').style.display = base == null ? 'none' : ''; $('mkBase').style.left = (base || 0) * 100 + '%';
+    $('mkThr').style.display = T == null ? 'none' : ''; $('mkThr').style.left = (T || 0) * 100 + '%';
+    $('tbl').innerHTML = Object.keys(raw).map((k) => '<tr><td>' + k + '</td><td>' + (face ? fmt(raw[k]) : '–') + '</td></tr>').join('');
+  }
+
+  $('calib').onclick = () => { sampling = { end: Date.now() + 3000, v: [] }; laughed = false; };
+  $('reset').onclick = () => { laughed = false; over = 0; laughT0 = Date.now(); $('state').textContent = base == null ? 'Pulsa «Medir cara seria»' : 'Ahora, ¡a reír!'; };
+})();
+</script>
+</body>
+</html>
