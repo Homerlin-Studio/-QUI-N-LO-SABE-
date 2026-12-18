@@ -451,7 +451,6 @@
     else if (!dib || dib.take !== D.take) dib = { take: D.take, strokes: [], k: 0, cur: null };
     if (D && D.isDrawer && S.phase === 'dibPrep' && (!prev || prev.phase !== 'dibPrep')) buzz([100, 60, 100]);
     if (D && S.phase === 'dibPlay') deadlineFor(D.remain, 60000);
-    if (D && S.phase === 'dibVote') deadlineFor(D.remain, 25000);
     if (D && S.phase === 'dibAward' && (!prev || prev.phase !== 'dibAward') && D.award && D.award.mine) buzz([120, 60, 120, 60, 300]);
   }
   const dibCan = () => dib && S && S.phase === 'dibPlay' && !S.paused && S.dib && S.dib.isDrawer;
@@ -510,18 +509,10 @@
   }
   function dibScreen(ph) {
     const D = S.dib, me = S.me, dn = esc(D.drawer ? D.drawer.name : '');
-    if (ph === 'dibVote') {
-      const mine = (D.gallery || []).filter((g) => !g.mine);
-      if (!mine.length) return wait('Mira la tele', 'Los demás están votando el mejor dibujo.');
-      if (D.voted != null) return wait('Voto enviado', 'Mira la tele: enseguida sabremos cuál es el mejor dibujo.');
-      return '<section class="block"><div class="kicker">Premio al mejor dibujo</div><h2 class="huge">¿Cuál te gusta más?</h2>' + tbar +
-        '<div class="dib-vote">' + mine.map((g) => '<button class="dib-vbtn" data-dibvote="' + g.i + '" style="--pc:' + g.color + '"><img src="' + g.thumb + '" alt=""><span>' + esc(g.name) + '</span></button>').join('') + '</div>' +
-        '<p class="muted">No puedes votar tu propio dibujo.</p></section>';
-    }
     if (ph === 'dibAward') {
       const A2 = D.award || { wins: [] };
-      if (A2.mine) return '<section class="block center"><div class="medal-big">🎨</div><h2 class="huge">¡Mejor dibujo!</h2><p>Ganas ' + A2.pts + ' puntos.</p></section>';
-      return wait(A2.wins.length ? '🎨 ' + A2.wins.map((w) => esc(w.name)).join(' y ') : 'Nadie ha votado', A2.wins.length ? 'Se lleva el premio al mejor dibujo.' : '');
+      if (A2.mine) return '<section class="block center"><div class="medal-big">🎨</div><h2 class="huge">¡Tu dibujo, el más claro!</h2><p>Fue el que más gente acertó y más rápido. Ganas ' + A2.pts + ' puntos.</p></section>';
+      return wait('🎨 ' + A2.wins.map((w) => esc(w.name)).join(' y '), 'Se lleva el premio al dibujo más claro: el que más gente acertó y más rápido.');
     }
     if (ph === 'dibReveal') {
       if (D.isDrawer || D.mine === undefined) {
@@ -854,7 +845,6 @@
     else if (d.nomic) send({ t: 'karaReady', ok: false });
     else if (d.vmic) { micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); send({ t: 'micReady', ok }); } render(); }); }
     else if (d.dib != null) { send({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
-    else if (d.dibvote != null) { send({ t: 'dibV', g: Number(d.dibvote) }); buzz(30); app.querySelectorAll('[data-dibvote]').forEach((x) => { x.disabled = true; x.classList.toggle('on', x === b); }); }
     else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
     else if (d.dibundo) dibUndo();

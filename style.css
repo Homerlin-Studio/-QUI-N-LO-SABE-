@@ -727,13 +727,13 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 .dib-res b{font-weight:400;color:var(--pc,#fff)}
 .dib-res.ok{box-shadow:0 0 0 5px #7dff9a inset}
 .dib-res.bad{box-shadow:0 0 0 5px var(--coral) inset}
-.dib-vtimer{position:absolute;left:560px;right:560px;top:232px}
 .dib-gallery{position:absolute;left:96px;right:96px;top:262px;bottom:262px;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:22px 30px}
-.dib-gallery.big{top:220px}
+.dib-gallery.award{top:220px;align-items:flex-end}
 .dib-card{position:relative;margin:0;display:flex;flex-direction:column;align-items:center;gap:8px}
 .dib-card canvas{display:block;width:210px;height:210px;border-radius:20px;background:#fff;box-shadow:0 0 0 6px var(--pc)}
-.dib-gallery.n1 .dib-card canvas,.dib-gallery.n2 .dib-card canvas,.dib-gallery.n3 .dib-card canvas,.dib-gallery.n4 .dib-card canvas{width:290px;height:290px}
-.dib-gallery.big .dib-card canvas{width:420px;height:420px}
+.dib-card.win canvas{width:420px;height:420px}
+.dib-gallery.award .dib-card:not(.win) canvas{width:170px;height:170px}
+.dib-gallery.award .dib-card:not(.win) figcaption b{font-size:26px}
 .dib-card figcaption{display:flex;flex-direction:column;align-items:center;line-height:1.1}
 .dib-card figcaption b{font-family:var(--disp);font-weight:400;font-size:34px;color:var(--pc)}
 .dib-card figcaption small{font-size:22px;font-weight:800;color:var(--muted)}
@@ -757,8 +757,3 @@ html.phone .dib-w{flex:none;width:52px;height:52px;border-radius:14px;border:3px
 html.phone .dib-w i{display:block;border-radius:50%;background:#fff}
 html.phone .dib-w.on{border-color:var(--gold)}
 html.phone .dib-act{flex:1;min-height:52px;border:0;border-radius:14px;background:rgba(255,255,255,.12);color:#fff;font-weight:900;font-size:16px}
-html.phone .dib-vote{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
-html.phone .dib-vbtn{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border:0;border-radius:18px;background:rgba(255,255,255,.08);box-shadow:0 0 0 3px var(--pc) inset;color:#fff;font-weight:900;font-size:16px}
-html.phone .dib-vbtn img{width:100%;aspect-ratio:1;border-radius:12px;background:#fff}
-html.phone .dib-vbtn.on{background:var(--pc);color:#111}
-html.phone .dib-vbtn:disabled:not(.on){opacity:.4}
