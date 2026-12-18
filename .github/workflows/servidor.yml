@@ -1,0 +1,70 @@
+# Servidor de tvshow.es en Supabase (base de datos, funciones y revisión diaria).
+#
+# Secretos que hay que crear en GitHub (Settings → Secrets and variables → Actions → New repository secret):
+#   SUPABASE_ACCESS_TOKEN  token personal de Supabase (supabase.com/dashboard/account/tokens)
+#   SUPABASE_PROJECT_REF   identificador del proyecto (lo que va antes de .supabase.co en la URL)
+#   SUPABASE_DB_PASSWORD   contraseña de la base de datos que se eligió al crear el proyecto
+#   CRON_SECRET            cualquier texto largo inventado (protege la revisión diaria)
+# Las claves de Stripe, PayPal, Facturantia y Resend NO van aquí: se guardan en Supabase
+# (Edge Functions → Secrets). Ver supabase/README-tienda.md.
+name: Servidor (Supabase)
+
+# Solo a mano: el proyecto real se despliega desde el hilo de puesta en marcha (MCP de Supabase) y la revisión
+# periódica la lanza pg_cron dentro de la base de datos (migración 20261217190000_vault_cron.sql).
+on:
+  workflow_dispatch:
+
+concurrency: servidor
+
+jobs:
+  desplegar:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+      - name: Comprobar secretos
+        run: |
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD REF CRON_SECRET; do
+            if [ -z "${!v}" ]; then echo "::error::Falta el secreto $v en GitHub (Settings → Secrets and variables → Actions)"; exit 1; fi
+          done
+      - name: Base de datos
+        run: supabase db push --remote="$REF" --password "$SUPABASE_DB_PASSWORD" --include-all
+      - name: Funciones
+        run: |
+          supabase secrets set --remote="$REF" CRON_SECRET="$CRON_SECRET"
+          supabase functions deploy --remote="$REF" --use-api --no-verify-jwt
+      - name: Cuenta de administración (info@homerlin.com, solo la primera vez)
+        run: |
+          KEY=$(supabase projects api-keys --remote="$REF" --reveal -o json | jq -r '[.[] | select(.name=="service_role" or .type=="secret")][0].api_key')
+          echo "::add-mask::$KEY"
+          # Contraseña temporal (hash bcrypt). Se cambia obligatoriamente al entrar por primera vez en el panel.
+          HASH='$2b$12$pGJK3CilIk/NNCvy26VzbeNdxdtaSrVQFcHHkTPT0EumiHfXZcITe'
+          BODY=$(jq -n --arg h "$HASH" '{email:"info@homerlin.com", password_hash:$h, email_confirm:true}')
+          CODE=$(curl -s -o /tmp/r.json -w '%{http_code}' -X POST "https://$REF.supabase.co/auth/v1/admin/users" \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d "$BODY")
+          if [ "$CODE" = "200" ] || [ "$CODE" = "201" ]; then
+            echo "Cuenta de administración creada (contraseña temporal; el panel pide cambiarla)."
+          else
+            echo "La cuenta ya existía (no se toca su contraseña)."
+          fi
+
+  revisar:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: []
+    runs-on: ubuntu-latest
+    steps:
+      - name: Revisión diaria
+        env:
+          REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          [ -n "$REF" ] || { echo "Supabase aún sin configurar"; exit 0; }
+          curl -fsS -X POST "https://$REF.supabase.co/functions/v1/cron-check" -H "x-cron-secret: $CRON_SECRET" | jq '{ok, warn, sent}'
