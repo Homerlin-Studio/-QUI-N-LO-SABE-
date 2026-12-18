@@ -41,7 +41,13 @@
     }
     const seen = new Set();
     p = p.filter((x) => x && def.includes(+x.n) && !seen.has(+x.n) && seen.add(+x.n)).map((x) => ({ n: +x.n, on: !!x.on }));
-    def.forEach((n) => { if (!seen.has(n)) p.push({ n, on: true }); });
+    // Retos nuevos: entran en su sitio del orden original (delante del siguiente que ya estaba), no al final.
+    def.forEach((n, k) => {
+      if (seen.has(n)) return;
+      const nx = def.slice(k + 1).find((x) => seen.has(x)), at = nx == null ? -1 : p.findIndex((x) => x.n === nx);
+      if (at < 0) p.push({ n, on: true }); else p.splice(at, 0, { n, on: true });
+      seen.add(n);
+    });
     return p;
   }
   function savePlan() { try { localStorage.setItem('qls-plan', JSON.stringify(G.plan)); } catch (e) {} }
@@ -185,6 +191,7 @@
     }
     else if (m.t === 'swap' && G.phase === 'swapPick' && !G.paused && B && p.id === B.chooser) { G.onEnd = null; doSwap(m.target); }
     else if (m.t && m.t.startsWith('risa')) risaMessage(p, m);
+    else if (m.t && m.t.startsWith('dib')) dibMessage(p, m);
     else if (K && p.id === K.singer) karaMessage(m);
   }
 
@@ -211,7 +218,7 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { risaPrep: 'vote', risaPlay: 'think', micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { dibPrep: 'vote', dibPlay: 'think', dibVote: 'vote', risaPrep: 'vote', risaPlay: 'think', micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
@@ -224,6 +231,8 @@
     else if (phase === 'notaResult' || phase === 'ascResult') { A.music(null); A.sfx('win'); }
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
     else if (phase === 'risaTurn') { A.music(null); A.sfx('intro'); }
+    else if (phase === 'dibReveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
+    else if (phase === 'dibAward') { A.music(null); A.sfx(G.anyRight ? 'win' : 'wrong'); }
     else if (phase === 'risaCount') { A.music(null); A.sfx('tick'); }
     else if (phase === 'risaResult') { A.music(null); A.sfx(G.risa && G.risa.last && G.risa.last.laughed == null ? 'wrong' : 'win'); }
     else if (phase === 'buzzReveal') { A.music(null); A.sfx('reveal'); if (G.buzz && G.buzz.last && !G.buzz.last.nobody) A.sfx(G.buzz.last.correct ? 'right' : 'wrong'); }
@@ -256,7 +265,7 @@
   // de verdad en marcha antes de arrancar la música de la pantalla actual (antes se perdía).
   function startSoundWhenReady(n) {
     if (!A.unlocked) { if (n < 50) setTimeout(() => startSoundWhenReady(n + 1), 100); return; }
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult', 'dibReveal', 'dibAward'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
@@ -294,7 +303,7 @@
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
     G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null; G.buzz = null;
-    G.hum = G.eco = G.nota = G.asc = G.mic = null;
+    G.hum = G.eco = G.nota = G.asc = G.mic = G.dib = null;
     G.cfg = false; G.order = null;
     const o = order();
     if (!o.length) return render();
@@ -328,7 +337,7 @@
     if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
-    G.risa = null;
+    G.risa = null; G.dib = null;
     G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
     setPhase('intro', G.howOn && ROUNDS[r].how ? 11000 : 5000, roundStep);
   }
@@ -346,6 +355,7 @@
     else if (r === 8 || r === 9) senseNext();
     else if (r === 10) humStart();
     else if (r === 14) risaStart();
+    else if (r === 15) dibStart();
     else if (VOICE.includes(r)) micNext();
     else ladderNext();
   }
@@ -1119,6 +1129,161 @@
       (ph === 'risaPlay' ? '<div class="risa-time" data-secs="phase"></div>' : '<div class="risa-time">3, 2, 1…</div>') + '</div></div>' + atriles(ph);
   }
 
+  // ---------- Adivina mi dibujo ----------
+  // Por turnos, cada uno dibuja en su móvil una palabra secreta. Los trazos llegan a la tele según se
+  // dibujan (en coordenadas de 0 a 1000) y los demás eligen entre cuatro opciones.
+  // Acertar: 100 + hasta 50 por rapidez. Fallar: -50. Sin respuesta: nada. Si nadie acierta, el
+  // dibujante pierde 100; si alguien acierta, ni gana ni pierde. Al final, votación al mejor dibujo.
+  const DIB_PREP = 7000, DIB_PLAY = 60000, DIB_FAST = 50, DIB_OK = 100, DIB_MISS = 50, DIB_NONE = 100, DIB_BEST = 150;
+  const DIB_MAXPTS = 40000; // números por dibujo (20 000 puntos): de sobra para un dibujo, y la tele no se atasca
+  function dibStart() {
+    const ids = online().slice().sort((a, b) => a.score - b.score).map((p) => p.id);
+    G.dib = { order: ids, i: -1, used: [], cur: null, word: '', opts: [], correct: 0, answers: {}, strokes: [], npts: 0, take: 0, last: null, gallery: [], votes: {}, award: null };
+    dibNext();
+  }
+  function dibNext() {
+    const Db = G.dib;
+    Db.i++;
+    if (Db.i >= Db.order.length) return dibVoteStart();
+    const p = byId(Db.order[Db.i]);
+    if (!p || !p.online) return dibNext();
+    const pool = QLS_DIBUJOS[p.level] || QLS_DIBUJOS.m;
+    let h = [];
+    try { h = JSON.parse(localStorage.getItem('qls-drawn') || '[]'); } catch (e) {}
+    let cand = pool.filter((w) => !Db.used.includes(w) && !h.includes(w));
+    if (!cand.length) cand = pool.filter((w) => !Db.used.includes(w));
+    if (!cand.length) cand = pool;
+    const word = cand[Math.floor(Math.random() * cand.length)];
+    Db.used.push(word); h.push(word);
+    try { localStorage.setItem('qls-drawn', JSON.stringify(h.slice(-120))); } catch (e) {}
+    const opts = shuffle([word].concat(shuffle(pool.filter((w) => w !== word)).slice(0, 3)));
+    Object.assign(Db, { cur: p.id, word, opts, correct: opts.indexOf(word), answers: {}, strokes: [], npts: 0, last: null });
+    Db.take++;
+    setPhase('dibPrep', DIB_PREP, () => setPhase('dibPlay', DIB_PLAY, dibReveal));
+  }
+  const dibGuessers = () => online().filter((p) => p.id !== G.dib.cur);
+  function dibMessage(p, m) {
+    const Db = G.dib;
+    if (!Db || G.round !== 15) return;
+    if (m.t === 'dibA') {
+      const c = m.c;
+      if (G.phase !== 'dibPlay' || G.paused || p.id === Db.cur || Db.answers[p.id] || typeof c !== 'number' || c < 0 || c >= Db.opts.length) return;
+      Db.answers[p.id] = { c, at: DIB_PLAY - remaining() };
+      A.sfx('answer'); render(); sync();
+      if (dibGuessers().every((x) => Db.answers[x.id])) setTimeout(() => { if (G.phase === 'dibPlay' && !G.paused) endPhase(); }, 900);
+      return;
+    }
+    if (m.t === 'dibV') {
+      const g = Db.gallery[m.g];
+      if (G.phase !== 'dibVote' || G.paused || Db.votes[p.id] != null || !g || g.id === p.id) return;
+      Db.votes[p.id] = m.g; A.sfx('answer'); render(); sync();
+      if (dibVoters().every((x) => Db.votes[x.id] != null)) setTimeout(() => { if (G.phase === 'dibVote' && !G.paused) endPhase(); }, 900);
+      return;
+    }
+    // Trazos: solo del que dibuja, de este turno y mientras corre el tiempo.
+    if (p.id !== Db.cur || m.take !== Db.take || G.phase !== 'dibPlay') return;
+    if (m.t === 'dibC') { Db.strokes = []; Db.npts = 0; dibRepaint(); return; }
+    if (m.t === 'dibU') { const i = Db.strokes.findIndex((s) => s.k === m.k); if (i >= 0) { Db.npts -= Db.strokes[i].p.length; Db.strokes.splice(i, 1); dibRepaint(); } return; }
+    if (m.t !== 'dibS' || !Array.isArray(m.p) || typeof m.k !== 'number') return;
+    let s = Db.strokes.find((x) => x.k === m.k);
+    if (!s) {
+      if (Db.strokes.length >= 600) return;
+      s = { k: m.k, c: QLS.DIB.colors[m.c] ? m.c : 0, w: QLS.DIB.widths[m.w] ? m.w : 1, p: [] };
+      Db.strokes.push(s);
+    }
+    const from = s.p.length;
+    for (let i = 0; i + 1 < m.p.length && Db.npts < DIB_MAXPTS; i += 2) {
+      s.p.push(Math.max(0, Math.min(1000, Math.round(+m.p[i] || 0))), Math.max(0, Math.min(1000, Math.round(+m.p[i + 1] || 0))));
+      Db.npts += 2;
+    }
+    const cv = document.getElementById('dibCv');
+    if (cv && s.p.length > from) QLS.dibStroke(cv.getContext('2d'), s, cv.width, from);
+  }
+  // Pinta el dibujo en curso y la galería después de cada repintado de la pantalla.
+  function dibRepaint() {
+    const Db = G.dib;
+    if (!Db || G.round !== 15) return;
+    const cv = document.getElementById('dibCv');
+    if (cv) QLS.dibPaint(cv.getContext('2d'), Db.strokes, cv.width);
+    stage.querySelectorAll('canvas[data-dibg]').forEach((c) => { const g = Db.gallery[+c.dataset.dibg]; if (g) QLS.dibPaint(c.getContext('2d'), g.strokes, c.width); });
+  }
+  function dibThumb(strokes) {
+    const c = document.createElement('canvas'); c.width = c.height = 220;
+    QLS.dibPaint(c.getContext('2d'), strokes, 220);
+    return c.toDataURL('image/jpeg', 0.7);
+  }
+  function dibReveal() {
+    const Db = G.dib, dp = byId(Db.cur), res = {}, gs = dibGuessers();
+    let n = 0;
+    gs.forEach((p) => {
+      const a = Db.answers[p.id];
+      if (a && a.c === Db.correct) { const pts = DIB_OK + Math.round(DIB_FAST * Math.max(0, 1 - a.at / DIB_PLAY)); p.score += pts; res[p.id] = pts; n++; }
+      else if (a) { p.score = Math.max(0, p.score - DIB_MISS); res[p.id] = -DIB_MISS; }
+      else res[p.id] = null;
+    });
+    let pen = 0;
+    if (dp && !n && gs.length) { pen = -DIB_NONE; dp.score = Math.max(0, dp.score + pen); }
+    if (dp && Db.strokes.length) Db.gallery.push({ id: dp.id, word: Db.word, strokes: Db.strokes.slice(), thumb: dibThumb(Db.strokes) });
+    Db.last = { res, n, pen };
+    G.anyRight = n > 0;
+    setPhase('dibReveal', 7500, dibNext);
+  }
+  // Votación al mejor dibujo: cada uno vota un dibujo que no sea suyo. Hacen falta al menos 3 dibujos
+  // (con 2, cada uno votaría al otro y siempre habría empate).
+  const dibVoters = () => online().filter((p) => G.dib.gallery.some((g) => g.id !== p.id));
+  function dibVoteStart() {
+    const Db = G.dib;
+    Db.cur = null;
+    if (Db.gallery.length < 3 || dibVoters().length < 2) return roundEnd();
+    Db.votes = {};
+    setPhase('dibVote', 25000, dibAward);
+  }
+  function dibAward() {
+    const Db = G.dib, count = Db.gallery.map(() => 0);
+    Object.values(Db.votes).forEach((g) => { if (count[g] != null) count[g]++; });
+    const top = Math.max(0, ...count), wins = top ? count.map((c, i) => c === top ? i : -1).filter((i) => i >= 0) : [];
+    wins.forEach((i) => { const p = byId(Db.gallery[i].id); if (p) p.score += DIB_BEST; });
+    Db.award = { wins, count, top };
+    G.anyRight = wins.length > 0;
+    setPhase('dibAward', 9000, roundEnd);
+  }
+  function renderDib(ph) {
+    const Db = G.dib, dp = byId(Db.cur);
+    const nm = (p) => p ? '<span style="color:' + p.color + '">' + esc(p.name) + '</span>' : '';
+    if (ph === 'dibPrep') {
+      return topbar() + '<div class="center-stage"><div class="cat-label">Le toca dibujar a</div><div class="cat-big" style="color:' + (dp ? dp.color : '#fff') + '">' + esc(dp ? dp.name : '') + '</div>' +
+        '<p>Mira tu palabra secreta en el móvil sin que la vean los demás. Ni letras ni números: solo dibujo.</p>' + timerBar() + '</div>' + atriles(ph);
+    }
+    if (ph === 'dibVote' || ph === 'dibAward') {
+      const W = Db.award || { wins: [], count: [] };
+      const list = ph === 'dibAward' && W.wins.length ? W.wins : Db.gallery.map((_, i) => i);
+      const big = ph === 'dibAward' && W.wins.length;
+      const cards = list.map((i) => {
+        const g = Db.gallery[i], p = byId(g.id) || { name: '?', color: '#fff' }, win = ph === 'dibAward' && W.wins.includes(i);
+        return '<figure class="dib-card' + (win ? ' win' : '') + '" style="--pc:' + p.color + '">' + (win ? '<i class="dib-crown">👑</i>' : '') +
+          '<canvas data-dibg="' + i + '" width="' + (big ? 460 : 300) + '" height="' + (big ? 460 : 300) + '"></canvas>' +
+          '<figcaption><b>' + esc(p.name) + '</b><small>' + esc(g.word) + (ph === 'dibAward' ? ' · ' + (W.count[i] === 1 ? '1 voto' : (W.count[i] || 0) + ' votos') : '') + '</small></figcaption></figure>';
+      }).join('');
+      const head = ph === 'dibVote' ? '¿Cuál es el mejor dibujo? Votad en el móvil' :
+        W.wins.length ? (W.wins.length > 1 ? '¡Empate! Mejores dibujos' : 'Mejor dibujo') + ': +' + DIB_BEST + ' puntos' : 'Nadie ha votado';
+      return topbar() + '<div class="pulso-head">' + head + '</div>' + (ph === 'dibVote' ? '<div class="dib-vtimer">' + timerBar() + '</div>' : '') +
+        '<div class="dib-gallery' + (big ? ' big' : '') + ' n' + list.length + '">' + cards + '</div>' + atriles(ph);
+    }
+    const opts = '<ul class="opts">' + Db.opts.map((w, i) => {
+      const st = ph === 'dibReveal' ? (i === Db.correct ? ' right' : ' wrong') : '';
+      return '<li class="opt' + st + '" style="--oc:' + OPT_COLORS[i] + '"><b>' + LETTERS[i] + '</b><span>' + esc(w) + '</span></li>';
+    }).join('') + '</ul>';
+    let banner = '';
+    if (ph === 'dibReveal') {
+      const L = Db.last;
+      banner = '<div class="dib-res ' + (L.n ? 'ok' : 'bad') + '" style="--pc:' + (dp ? dp.color : '#fff') + '">' +
+        (L.n ? (L.n === 1 ? 'Un acierto' : L.n + ' aciertos') + ' · era «' + esc(Db.word) + '»' : 'Nadie lo adivina · <b>' + esc(dp ? dp.name : '') + '</b> ' + L.pen) + '</div>';
+    }
+    return topbar() + '<div class="dib-play"><div class="dib-paper"><canvas id="dibCv" width="1000" height="1000"></canvas><span class="dib-who">' + (dp ? avatar(dp, 'sm') : '') + nm(dp) + (ph === 'dibPlay' ? ' dibuja…' : '') + '</span></div>' +
+      '<article class="panel dib-side" style="--lc:#ffd23f">' + (banner || '<div class="dib-q">¿Qué es?</div>') + opts +
+      (ph === 'dibPlay' ? '<div class="bar"><i data-timer="phase"></i></div>' : '') + '</article></div>' + atriles(ph);
+  }
+
   // ---------- Lo que ve cada móvil ----------
   function ranking() {
     const L = G.ladder;
@@ -1179,6 +1344,18 @@
       const j = byId(Rz.cur.j), vv = byId(Rz.cur.v);
       v.risa = { role: p.id === Rz.cur.j ? 'joker' : p.id === Rz.cur.v ? 'victim' : 'watch', joker: mini(j), victim: mini(vv), take: Rz.take, remain: remaining(), self: Rz.cur.j === Rz.cur.v };
       if (G.phase === 'risaResult' && Rz.last) v.risa.last = { laughed: Rz.last.laughed, win: Rz.last.win, pts: RISA_PTS };
+    }
+    const Db = G.dib;
+    if (Db && G.round === 15) {
+      const cp = byId(Db.cur);
+      v.dib = { drawer: mini(cp), isDrawer: !!cp && p.id === Db.cur, take: Db.take, remain: remaining(), n: Db.opts.length, answer: Db.answers[p.id] ? Db.answers[p.id].c : null };
+      if (v.dib.isDrawer && G.phase !== 'dibReveal') v.dib.word = Db.word;
+      if (G.phase === 'dibReveal' && Db.last) Object.assign(v.dib, { correct: Db.correct, word: Db.word, mine: Db.last.res[p.id], pen: Db.last.pen, nOk: Db.last.n });
+      if (G.phase === 'dibVote') {
+        v.dib.voted = Db.votes[p.id] != null ? Db.votes[p.id] : null;
+        v.dib.gallery = Db.gallery.map((g, i) => { const o = byId(g.id) || {}; return { i, name: o.name || '?', color: o.color || '#fff', mine: g.id === p.id, thumb: g.id === p.id ? null : g.thumb }; });
+      }
+      if (G.phase === 'dibAward' && Db.award) v.dib.award = { pts: DIB_BEST, wins: Db.award.wins.map((i) => mini(byId(Db.gallery[i].id))).filter(Boolean), mine: Db.award.wins.some((i) => Db.gallery[i].id === p.id) };
     }
     const S2 = G.asc;
     if (S2 && G.round === 13) {
@@ -1295,6 +1472,15 @@
         else if (mode === 'humReveal') { const r = H.last.res[p.id]; status = r ? '<b class="ok">+' + r + '</b>' : '<b class="bad">' + (r === 0 ? 'Falla' : 'Sin respuesta') + '</b>'; }
         else status = '<span>Atento</span>';
       }
+      else if (G.round === 15 && G.dib && mode.startsWith('dib')) {
+        const Db = G.dib;
+        if (mode === 'dibVote') status = Db.votes[p.id] != null ? '<b class="ok">Ha votado</b>' : Db.gallery.some((g) => g.id !== p.id) ? '<span>Votando…</span>' : '';
+        else if (mode === 'dibAward') status = Db.award && Db.award.wins.some((i) => Db.gallery[i].id === p.id) ? '<b class="ok">+' + DIB_BEST + '</b>' : '';
+        else if (p.id === Db.cur) status = mode === 'dibReveal' ? (Db.last.pen ? '<b class="bad">' + Db.last.pen + '</b>' : '<b class="ok">Salvado</b>') : '<b class="gold">Dibuja</b>';
+        else if (mode === 'dibPlay') status = Db.answers[p.id] ? '<b class="ok">Respondido</b>' : '<span>Pensando…</span>';
+        else if (mode === 'dibReveal') { const r = Db.last.res[p.id]; status = r > 0 ? '<b class="ok">+' + r + '</b>' : r ? '<b class="bad">' + r + '</b>' : '<b class="bad">Sin respuesta</b>'; }
+        else status = '<span>Atento</span>';
+      }
       else if (G.round === 11 && G.eco && mode.startsWith('eco')) {
         const E = G.eco;
         if (!E.players.includes(p.id)) { dim = true; status = '<b class="bad">Sin micro</b>'; }
@@ -1341,6 +1527,7 @@
     else if (G.round === 7 && G.buzz) info = 'Quedan ' + G.buzz.alive.length + ' · Pregunta ' + Math.max(1, G.buzz.q);
     else if (G.round === 10 && G.hum) info = 'Turno ' + Math.min(G.hum.i + 1, G.hum.order.length) + ' de ' + G.hum.order.length;
     else if (G.round === 11 && G.eco) info = 'Turno ' + Math.min(G.eco.i + 1, G.eco.order.length) + ' de ' + G.eco.order.length + (G.eco.cur ? ' · Melodía de ' + G.eco.n + ' notas' : '');
+    else if (G.round === 15 && G.dib) info = G.phase === 'dibVote' || G.phase === 'dibAward' ? 'Premio al mejor dibujo' : 'Turno ' + Math.min(G.dib.i + 1, G.dib.order.length) + ' de ' + G.dib.order.length;
     else if (G.round === 14 && G.risa) info = 'Turno ' + Math.min(G.risa.i + 1, G.risa.pairs.length) + ' de ' + G.risa.pairs.length;
     else if (G.round === 13 && G.asc) info = 'Turno ' + Math.min(G.asc.i + 1, G.asc.order.length) + ' de ' + G.asc.order.length;
     else if (G.round === 12 && G.nota) info = 'Turno ' + Math.min(G.nota.i + 1, G.nota.order.length) + ' de ' + G.nota.order.length;
@@ -1630,6 +1817,8 @@
       h = renderAsc(ph);
     } else if (ph.startsWith('risa')) {
       h = renderRisa(ph);
+    } else if (ph.startsWith('dib') && G.dib) {
+      h = renderDib(ph);
     } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal') {
       h = renderBuzz(ph);
     } else if (ph === 'buzzWinner') {
@@ -1692,12 +1881,13 @@
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop + '.' + (G.stat.count || 0) : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '');
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop + '.' + (G.stat.count || 0) : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '') + '|' + (G.dib ? G.dib.take : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
     if (ph === 'final') h += confetti(fresh ? POD_T[0] : 0);
     stage.innerHTML = h;
+    dibRepaint();
     applyFocus();
     paintTimers();
     spotify();

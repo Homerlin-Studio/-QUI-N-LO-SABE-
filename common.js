@@ -25,13 +25,33 @@ window.QLS = {
     12: { kind: 'voz', min: 1, name: 'Aguanta la nota', rule: 'Por turnos. Suena una nota: cántala y mantenla sin desafinar todo lo que puedas. Da igual la octava. Ranking final: quien más aguante gana 300.', how: [['👂', 'Escucha la nota'], ['🎤', 'Cántala, uno a uno'], ['⏱️', 'Quien más aguante gana']] },
     13: { kind: 'voz', min: 1, name: 'El ascensor', rule: 'Por turnos. Tu voz mueve la bola: más aguda, sube; más grave, baja; en silencio, se queda a la misma altura. Cruza los túneles sin chocar. Ranking final: quien llegue antes a la meta gana 300.', how: [['⬆️', 'Voz aguda: sube'], ['⬇️', 'Voz grave: baja'], ['🧱', 'Cruza los túneles']] },
     14: { kind: 'cam', min: 2, name: 'No te rías', rule: 'Por parejas. El gracioso apunta la cámara trasera de su móvil a la cara de su rival y tiene 25 segundos para hacerle reír. Si el móvil detecta una sonrisa, el gracioso gana 200 puntos; si el rival aguanta serio, se los lleva él. Jugad con buena luz y la cara de frente.', how: [['📷', 'Apunta la cámara a la cara del rival'], ['🤡', '25 s para hacerle reír'], ['💡', 'Con buena luz y de frente']] },
+    15: { kind: 'dib', min: 2, name: 'Adivina mi dibujo', rule: 'Por turnos, cada uno dibuja en su móvil una palabra secreta y el dibujo sale en la tele en directo. Los demás eligen qué es: acertar vale hasta 150 y fallar resta 50. Si nadie lo adivina, el dibujante pierde 100. Al final, votad el mejor dibujo: se lleva 150.', how: [['✏️', 'Dibuja la palabra secreta'], ['📺', 'Los demás la adivinan en la tele'], ['🏆', 'Al final, votad el mejor dibujo']] },
     5: { kind: 'q', min: 1, name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Gana quien llegue arriba primero.', how: [['🪜', 'Escalera de 10 peldaños'], ['✅', 'Cada acierto, un peldaño'], ['👑', 'Primero arriba gana']] }
   },
   // Concurso por defecto: todos los retos en este orden (el karaoke, 6, está aparcado).
-  // kind: q = preguntas, voz = reto de voz (micrófono), mov = prueba de movimiento (sensores), cam = cámara.
+  // kind: q = preguntas, voz = reto de voz (micrófono), mov = prueba de movimiento (sensores), cam = cámara, dib = dibujo.
   // min: concursantes necesarios; los de 3 se saltan solos cuando juegan 2.
-  DEFAULT_PLAN: [1, 10, 2, 11, 3, 8, 12, 4, 14, 9, 13, 7, 5],
-  KINDS: { q: { name: 'Preguntas', ico: '❓' }, voz: { name: 'Voz', ico: '🎤' }, mov: { name: 'Movimiento', ico: '💃' }, cam: { name: 'Cámara', ico: '📷' } },
+  DEFAULT_PLAN: [1, 10, 2, 11, 3, 8, 12, 4, 15, 14, 9, 13, 7, 5],
+  KINDS: { q: { name: 'Preguntas', ico: '❓' }, voz: { name: 'Voz', ico: '🎤' }, mov: { name: 'Movimiento', ico: '💃' }, cam: { name: 'Cámara', ico: '📷' }, dib: { name: 'Dibujo', ico: '✏️' } },
+  // «Adivina mi dibujo»: colores y grosores del lápiz (el último color es la goma) y el trazo común
+  // a la tele y al móvil. Los puntos van en coordenadas de 0 a 1000 como lista plana [x, y, x, y…].
+  DIB: { colors: ['#1d1d35', '#ff3b30', '#2f6bff', '#1fae55', '#ffc400', '#8a5a2b', '#ff6fb1', '#ffffff'], widths: [7, 18, 42] },
+  dibStroke(cx, s, W, from) {
+    const f = W / 1000, p = s.p, D = QLS.DIB;
+    if (!p || p.length < 2) return;
+    cx.strokeStyle = cx.fillStyle = D.colors[s.c] || D.colors[0];
+    const lw = (D.widths[s.w] || D.widths[1]) * f * (s.c === D.colors.length - 1 ? 1.6 : 1);
+    cx.lineWidth = lw; cx.lineCap = 'round'; cx.lineJoin = 'round';
+    if (p.length === 2) { cx.beginPath(); cx.arc(p[0] * f, p[1] * f, lw / 2, 0, Math.PI * 2); cx.fill(); return; }
+    const i0 = Math.max(0, (from || 0) - 2);
+    cx.beginPath(); cx.moveTo(p[i0] * f, p[i0 + 1] * f);
+    for (let i = i0 + 2; i < p.length; i += 2) cx.lineTo(p[i] * f, p[i + 1] * f);
+    cx.stroke();
+  },
+  dibPaint(cx, strokes, W) {
+    cx.fillStyle = '#fff'; cx.fillRect(0, 0, W, W);
+    (strokes || []).forEach((s) => QLS.dibStroke(cx, s, W, 0));
+  },
   esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   },
