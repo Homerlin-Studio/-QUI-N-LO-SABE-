@@ -438,7 +438,7 @@
   function risaCam() {
     if (risaBusy || !window.QLSRisa || !S || !S.risa) return;
     risaBusy = true; risaFail = false; render();
-    QLSRisa.begin(S.risa.take, send, S.risa.self).then((ok) => { risaBusy = false; risaFail = !ok; if (ok) QLSRisa.update(S, send); lastHtml = ''; render(); });
+    QLSRisa.begin(S.risa.take, send, S.risa.self, (st) => net && net.call ? net.call(st) : null).then((ok) => { risaBusy = false; risaFail = !ok; if (ok) QLSRisa.update(S, send); lastHtml = ''; render(); });
   }
 
   // ---------- Adivina mi dibujo ----------

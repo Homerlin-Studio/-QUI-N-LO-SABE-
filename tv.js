@@ -89,7 +89,7 @@
         if (kind === 'taken') { room.close(); code = newCode(); openRoom(); render(); }
         else { G.netError = true; render(); }
       },
-      onMessage, onLeave
+      onMessage, onLeave, onCall: risaCall
     });
   }
   function joinUrl() {
@@ -1099,6 +1099,27 @@
       G.onEnd = null; risaResult(true);
     }
   }
+  // Vídeo en directo del móvil del gracioso (fluido). Si no llega, se siguen viendo las fotos.
+  const risaVid = document.createElement('video');
+  risaVid.muted = true; risaVid.autoplay = true; risaVid.playsInline = true; risaVid.className = 'risa-vid';
+  let risaCallNow = null;
+  function risaCall(cid, call) {
+    const p = byCid(cid), Rz = G.risa;
+    if (!p || !Rz || !Rz.cur || p.id !== Rz.cur.j || !/^risa(Prep|Count|Play)$/.test(G.phase)) { try { call.close(); } catch (e) {} return; }
+    if (risaCallNow) { try { risaCallNow.close(); } catch (e) {} }
+    risaCallNow = call;
+    call.on('stream', (st) => { if (risaCallNow !== call) return; risaVid.srcObject = st; risaVid.play().catch(() => {}); risaVidPlace(); });
+    const end = () => { if (risaCallNow === call) { risaCallNow = null; risaVid.srcObject = null; risaVid.remove(); } };
+    call.on('close', end); call.on('error', end);
+    call.answer();
+  }
+  function risaVidPlace() {
+    const box = document.getElementById('risaShot');
+    const on = box && risaVid.srcObject && /^risa(Count|Play)$/.test(G.phase);
+    if (on && risaVid.parentNode !== box) { box.appendChild(risaVid); risaVid.play().catch(() => {}); }
+    if (!on && risaVid.parentNode) risaVid.remove();
+    if (!/^risa(Prep|Count|Play)$/.test(G.phase) && risaCallNow) { try { risaCallNow.close(); } catch (e) {} risaCallNow = null; risaVid.srcObject = null; }
+  }
   // laughed: true = se ha reído (gana el gracioso), false = aguantó (gana la víctima), null = sin cámara.
   function risaResult(laughed) {
     const Rz = G.risa, j = byId(Rz.cur.j), v = byId(Rz.cur.v);
@@ -1115,7 +1136,7 @@
       '<div class="risa-p">' + avatar(v) + '<small>No se ríe</small><b style="color:' + v.color + '">' + esc(v.name) + '</b></div></div>';
     if (ph === 'risaTurn') return topbar() + '<div class="center-stage">' + vs + '<p class="stat-sub">' + nm(j) + ' tiene 25 segundos para hacer reír a ' + nm(v) + '.</p></div>' + atriles(ph);
     if (ph === 'risaPrep') return topbar() + '<div class="center-stage">' + vs + '<p class="stat-sub">' + nm(j) + ': pulsa <b>Activar cámara</b> en tu móvil y apunta a la cara de ' + nm(v) + '.<br>💡 Mejor con buena luz y de frente.</p>' + timerBar() + '</div>' + atriles(ph);
-    const shot = '<div class="risa-shot' + (ph === 'risaResult' && Rz.last && Rz.last.laughed ? ' laughed' : '') + '"><img id="risaImg" alt=""' + (Rz.pic ? ' src="' + Rz.pic + '"' : ' hidden') + '><span class="risa-ph">😐</span>' +
+    const shot = '<div id="risaShot" class="risa-shot' + (ph === 'risaResult' && Rz.last && Rz.last.laughed ? ' laughed' : '') + '"><img id="risaImg" alt=""' + (Rz.pic ? ' src="' + Rz.pic + '"' : ' hidden') + '><span class="risa-ph">😐</span>' +
       '<span id="risaFace" class="risa-face' + (Rz.face ? '' : ' lost') + '">No veo la cara</span></div>';
     if (ph === 'risaResult') {
       const L = Rz.last || {}, w = byId(L.win);
@@ -1865,6 +1886,7 @@
     if (ph === 'final') h += confetti(fresh ? POD_T[0] : 0);
     stage.innerHTML = h;
     dibRepaint();
+    risaVidPlace();
     applyFocus();
     paintTimers();
     spotify();

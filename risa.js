@@ -9,6 +9,7 @@ window.QLSRisa = (function () {
   let take = null, send = null, phase = '', paused = false, deadline = 0;
   let face = false, smile = 0, faceSince = 0, base = [], thr = 0.5, over = 0, laughed = null;
   let lastLvl = 0, lastPic = 0, lastReady = 0, lastLaugh = 0;
+  let caller = null, call = null; // vídeo en directo hacia la tele (si la red lo permite)
 
   // ---------- Capa de la cámara ----------
   const box = document.createElement('div');
@@ -42,12 +43,22 @@ window.QLSRisa = (function () {
     video.srcObject = stream;
     video.classList.toggle('mirror', facing === 'user');
     try { await video.play(); } catch (e) {}
+    if (take != null) dial();
   }
-  function camOff() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+  function camOff() { hang(); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+  // Vídeo fluido en la tele: la cámara va por WebRTC como una videollamada sin sonido. Las fotos
+  // pequeñas siguen llegando como respaldo (y para la foto del momento de la risa).
+  function dial() {
+    hang();
+    if (!caller || !stream) return;
+    call = caller(stream);
+    if (call) call.on('close', () => { call = null; });
+  }
+  function hang() { if (call) { try { call.close(); } catch (e) {} } call = null; }
 
   // Arranca cámara + detector (tras el toque en «Activar cámara»). Devuelve true si todo va.
-  async function begin(t, sender, selfie) {
-    take = t; send = sender; facing = selfie ? 'user' : 'environment';
+  async function begin(t, sender, selfie, videoCall) {
+    take = t; send = sender; caller = videoCall || null; facing = selfie ? 'user' : 'environment';
     base = []; laughed = null; over = 0; faceSince = 0; params();
     try {
       await Promise.all([camOn(), load()]);
@@ -67,7 +78,7 @@ window.QLSRisa = (function () {
   const DEF = {
     rise: 0.14,   // cuánto debe subir sobre su «cara seria» para contar como risa
     min: 0.24, max: 0.5, // límites del umbral
-    hold: 250,    // ms seguidos por encima del umbral
+    hold: 100,    // ms seguidos por encima del umbral
     cheek: 0.3, eyes: 0.1, jaw: 0.2, // cuánto suman mejillas, ojos y boca abierta
   };
   let P = DEF;
@@ -135,7 +146,7 @@ window.QLSRisa = (function () {
     if ((phase === 'risaPlay' || phase === 'risaCount') && now - lastLvl > 200) {
       lastLvl = now;
       const m = { t: 'risaLvl', take, v: Math.min(1, smile / (thr || 0.5) * 0.6), face };
-      if (now - lastPic > 400) { lastPic = now; const p = snap(); if (p && p.length < 58000) m.pic = p; }
+      if (now - lastPic > (call && call.open ? 1000 : 400)) { lastPic = now; const p = snap(); if (p && p.length < 58000) m.pic = p; }
       send(m);
     }
     $('rcLvl').style.width = Math.round(Math.min(1, smile / (thr || 0.5) * 0.6) * 100) + '%';

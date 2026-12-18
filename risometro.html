@@ -46,7 +46,7 @@
   .tv-row{display:flex;gap:14px;align-items:center}
   .shot{position:relative;flex:1;aspect-ratio:4/3;border-radius:16px;overflow:hidden;background:#0d1238;box-shadow:0 0 0 4px var(--gold),0 0 30px rgba(255,210,63,.35);display:grid;place-items:center}
   .shot.laughed{box-shadow:0 0 0 4px var(--coral),0 0 40px rgba(255,77,94,.6)}
-  .shot img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover}
+  .shot img,.shot video{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover}
   .shot .ph{font-size:60px;opacity:.5}
   .shot .lost{position:absolute;z-index:2;left:50%;bottom:8px;transform:translateX(-50%);background:var(--coral);font-weight:900;font-size:12px;padding:3px 10px;border-radius:99px;white-space:nowrap;opacity:0;transition:opacity .3s}
   .shot .lost.on{opacity:1}
@@ -74,13 +74,13 @@
   <div class="tv-lab">📺 Así lo verá la tele</div>
   <div class="tv-head" id="tvHead">Pulsa «Simular un turno»</div>
   <div class="tv-row">
-    <div class="shot" id="shot"><img id="shotImg" alt="" hidden><span class="ph">😐</span><span class="lost" id="lost">No veo la cara</span></div>
+    <div class="shot" id="shot"><img id="shotImg" alt="" hidden><video id="shotVid" muted playsinline autoplay hidden></video><span class="ph">😐</span><span class="lost" id="lost">No veo la cara</span></div>
     <div class="side"><div class="mlab">Risómetro</div><div class="meter"><i id="tvMeter"></i></div><div class="ttime" id="ttime"></div></div>
   </div>
   <div id="res"></div>
 </div>
 <div class="row"><button class="go" id="sim" disabled>▶ Simular un turno del juego</button></div>
-<p class="note">Igual que en el juego: 3,5 s de «¡cara seria!» para medir su cara normal y después 25 s para hacerle reír. El risómetro salta cuando el relleno pasa la línea discontinua y se mantiene el tiempo configurado. Al acabar el turno puedes cambiar los ajustes y simular otro.</p>
+<p class="note">La tele recibe la cámara como vídeo en directo; si la red no lo deja pasar, ve fotos cada 0,4 s. Igual que en el juego: 3,5 s de «¡cara seria!» para medir su cara normal y después 25 s para hacerle reír. El risómetro salta cuando el relleno pasa la línea discontinua y se mantiene el tiempo configurado. Al acabar el turno puedes cambiar los ajustes y simular otro.</p>
 
 <h2>Detalle</h2>
 <div class="bar"><i id="lvl"></i><span class="mk base" id="mkBase"></span><span class="mk thr" id="mkThr"></span></div>
@@ -98,12 +98,12 @@
 // Página de pruebas del risómetro. La puntuación replica score() de risa.js: si cambias una, cambia la otra.
 (function () {
   const BASE = new URL('vendor/mediapipe/', location.href).href;
-  const DEF = { rise: 0.14, min: 0.24, max: 0.5, hold: 250, cheek: 0.3, eyes: 0.1, jaw: 0.2 };
+  const DEF = { rise: 0.14, min: 0.24, max: 0.5, hold: 100, cheek: 0.3, eyes: 0.1, jaw: 0.2 };
   const SL = [
     ['rise', 'Subida sobre la cara seria', 'Más bajo = más sensible', 0.04, 0.4, 0.01],
     ['min', 'Umbral mínimo', 'Nunca salta por debajo de esto', 0.1, 0.6, 0.01],
     ['max', 'Umbral máximo', 'Para quien ya pone «cara seria» sonriendo', 0.3, 0.9, 0.01],
-    ['hold', 'Tiempo sostenido (ms)', 'Cuánto debe durar por encima del umbral', 100, 800, 50],
+    ['hold', 'Tiempo sostenido (ms)', 'Cuánto debe durar por encima del umbral', 50, 800, 50],
     ['cheek', 'Peso de las mejillas', 'Mejillas que suben al reír', 0, 0.8, 0.05],
     ['eyes', 'Peso de los ojos', 'Ojos que se achinan', 0, 0.6, 0.05],
     ['jaw', 'Peso de la boca abierta', 'Boca que se abre al reír', 0, 0.6, 0.05],
@@ -197,11 +197,12 @@
 
   function startSim() {
     phase = 'count'; phaseEnd = Date.now() + COUNT; samples = []; thrNow = 0; laughed = null; over = 0;
-    $('sim').disabled = true; $('res').innerHTML = ''; $('shot').classList.remove('laughed'); $('shotImg').hidden = true;
+    $('sim').disabled = true; $('res').innerHTML = ''; const sv = $('shotVid'); sv.srcObject = stream; sv.hidden = false; sv.play().catch(() => {}); $('shot').classList.remove('laughed'); $('shotImg').hidden = true;
     $('tvHead').textContent = '¡Cara seria!'; $('ttime').textContent = '3, 2, 1…'; $('ttime').classList.remove('hurry');
   }
   function endSim(win, pic) {
     phase = 'result';
+    $('shotVid').hidden = true; $('shotVid').srcObject = null;
     if (pic) setPic(pic);
     $('shot').classList.toggle('laughed', win);
     $('tvHead').textContent = '';
