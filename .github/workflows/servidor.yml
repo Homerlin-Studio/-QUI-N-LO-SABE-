@@ -9,13 +9,10 @@
 # (Edge Functions → Secrets). Ver supabase/README-tienda.md.
 name: Servidor (Supabase)
 
+# Solo a mano: el proyecto real se despliega desde el hilo de puesta en marcha (MCP de Supabase) y la revisión
+# periódica la lanza pg_cron dentro de la base de datos (migración 20261217190000_vault_cron.sql).
 on:
   workflow_dispatch:
-  push:
-    branches: [gh-pages]
-    paths: ['supabase/migrations/**', 'supabase/functions/**', '.github/workflows/servidor.yml']
-  schedule:
-    - cron: '23 7 * * *'   # cada día: revisa límites del plan gratuito y evita que Supabase pause el proyecto
 
 concurrency: servidor
 

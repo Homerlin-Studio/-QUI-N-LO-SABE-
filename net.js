@@ -23,6 +23,13 @@
         conn.on('close', () => { conns.delete(cid); h.onLeave(cid); });
         conn.on('error', () => { conns.delete(cid); h.onLeave(cid); });
       });
+      // Vídeo en directo de un móvil (reto «No te rías»): se asocia a la conexión de datos de ese móvil.
+      peer.on('call', (call) => {
+        let cid = null;
+        conns.forEach((c, id) => { if (c.peer === call.peer) cid = id; });
+        if (!cid || !h.onCall) { try { call.close(); } catch (e) {} return; }
+        h.onCall(cid, call);
+      });
       peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
       peer.on('error', (err) => {
         if (err.type === 'unavailable-id') { h.onError && h.onError('taken'); }
@@ -91,6 +98,8 @@
     });
     return {
       send(msg) { if (conn && conn.open) conn.send(msg); },
+      // Manda a la tele el vídeo de la cámara. Devuelve la llamada (para cerrarla) o null.
+      call(stream) { try { return peer && peer.open ? peer.call(PREFIX + code, stream) : null; } catch (e) { return null; } },
       close() { closed = true; try { peer.destroy(); } catch (e) {} }
     };
   }
@@ -109,6 +118,7 @@
     addEventListener('pagehide', () => bc.postMessage({ to: 'tv', from: me, kind: 'bye' }));
     return {
       send(msg) { bc.postMessage({ to: 'tv', from: me, kind: 'data', data: msg }); },
+      call() { return null; },
       close() { bc.postMessage({ to: 'tv', from: me, kind: 'bye' }); bc.close(); }
     };
   }

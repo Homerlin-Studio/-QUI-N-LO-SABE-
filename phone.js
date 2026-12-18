@@ -412,6 +412,7 @@
         voiceState();
         buzzState();
         risaState(prev);
+        dibState(prev);
         if (S.phase === 'humPlay' && S.hum) deadlineFor(S.hum.remain, 30000);
         if (S.phase === 'humPlay' && S.hum && S.hum.isHummer && (!prev || prev.phase !== 'humPlay')) buzz([100, 60, 100]);
         if (S.sense) { if (S.phase === 'sensePrep') deadlineFor(S.sense.remain, 20000); pulsoState(); if (S.phase === 'pulsoPlay' && S.pulso) deadlineFor(S.pulso.remain, 30000); }
@@ -437,7 +438,108 @@
   function risaCam() {
     if (risaBusy || !window.QLSRisa || !S || !S.risa) return;
     risaBusy = true; risaFail = false; render();
-    QLSRisa.begin(S.risa.take, send, S.risa.self).then((ok) => { risaBusy = false; risaFail = !ok; if (ok) QLSRisa.update(S, send); lastHtml = ''; render(); });
+    QLSRisa.begin(S.risa.take, send, S.risa.self, (st) => net && net.call ? net.call(st) : null).then((ok) => { risaBusy = false; risaFail = !ok; if (ok) QLSRisa.update(S, send); lastHtml = ''; render(); });
+  }
+
+  // ---------- Adivina mi dibujo ----------
+  // El que dibuja pinta aquí con el dedo; cada 50 ms se mandan a la tele los puntos nuevos de cada trazo.
+  // Los trazos se guardan en el móvil, así que si la pantalla se repinta el dibujo se vuelve a pintar igual.
+  let dib = null, dibTool = { c: 0, w: 1 };
+  function dibState(prev) {
+    const D = S.round === 15 && S.dib;
+    if (!D || !D.isDrawer) { if (!D) dib = null; }
+    else if (!dib || dib.take !== D.take) dib = { take: D.take, strokes: [], k: 0, cur: null };
+    if (D && D.isDrawer && S.phase === 'dibPrep' && (!prev || prev.phase !== 'dibPrep')) buzz([100, 60, 100]);
+    if (D && S.phase === 'dibPlay') deadlineFor(D.remain, 60000);
+    if (D && S.phase === 'dibAward' && (!prev || prev.phase !== 'dibAward') && D.award && D.award.mine) buzz([120, 60, 120, 60, 300]);
+  }
+  const dibCan = () => dib && S && S.phase === 'dibPlay' && !S.paused && S.dib && S.dib.isDrawer;
+  function dibFlush() {
+    if (!dib) return;
+    dib.strokes.forEach((s) => {
+      if ((s.sent || 0) < s.p.length) { send({ t: 'dibS', take: dib.take, k: s.k, c: s.c, w: s.w, p: s.p.slice(s.sent || 0) }); s.sent = s.p.length; }
+    });
+  }
+  setInterval(() => { if (dibCan()) dibFlush(); }, 50);
+  function dibMount() {
+    const cv = document.getElementById('dcv');
+    if (!cv || cv._on || !dib) return;
+    cv._on = true;
+    const r = cv.getBoundingClientRect(), W = Math.round(r.width * Math.min(2, window.devicePixelRatio || 1)) || 600;
+    cv.width = cv.height = W;
+    const cx = cv.getContext('2d');
+    QLS.dibPaint(cx, dib.strokes, W);
+    const pt = (e) => {
+      const b = cv.getBoundingClientRect();
+      return [Math.max(0, Math.min(1000, Math.round((e.clientX - b.left) / b.width * 1000))), Math.max(0, Math.min(1000, Math.round((e.clientY - b.top) / b.height * 1000)))];
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      if (!dibCan()) return;
+      e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+      const s = { k: ++dib.k, c: dibTool.c, w: dibTool.w, p: pt(e), sent: 0 };
+      dib.strokes.push(s); dib.cur = s;
+      QLS.dibStroke(cx, s, W, 0);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const s = dib && dib.cur;
+      if (!s || !dibCan()) return;
+      e.preventDefault();
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], from = s.p.length;
+      (evs.length ? evs : [e]).forEach((ev) => {
+        const q = pt(ev), n = s.p.length;
+        if (Math.abs(q[0] - s.p[n - 2]) + Math.abs(q[1] - s.p[n - 1]) >= 4) s.p.push(q[0], q[1]);
+      });
+      if (s.p.length > from) QLS.dibStroke(cx, s, W, from);
+    });
+    const end = () => { if (dib && dib.cur) { dib.cur = null; dibFlush(); } };
+    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('pointerleave', end);
+  }
+  function dibUndo() {
+    if (!dibCan() || !dib.strokes.length) return;
+    const s = dib.strokes.pop();
+    send({ t: 'dibU', take: dib.take, k: s.k });
+    const cv = document.getElementById('dcv'); if (cv) QLS.dibPaint(cv.getContext('2d'), dib.strokes, cv.width);
+  }
+  function dibClear() {
+    if (!dibCan() || !dib.strokes.length) return;
+    dib.strokes = []; dib.cur = null;
+    send({ t: 'dibC', take: dib.take });
+    const cv = document.getElementById('dcv'); if (cv) QLS.dibPaint(cv.getContext('2d'), [], cv.width);
+  }
+  function dibScreen(ph) {
+    const D = S.dib, me = S.me, dn = esc(D.drawer ? D.drawer.name : '');
+    if (ph === 'dibAward') {
+      const A2 = D.award || { wins: [] };
+      if (A2.mine) return '<section class="block center"><div class="medal-big">🎨</div><h2 class="huge">¡Tu dibujo, el más claro!</h2><p>Fue el que más gente acertó y más rápido. Ganas ' + A2.pts + ' puntos.</p></section>';
+      return wait('🎨 ' + A2.wins.map((w) => esc(w.name)).join(' y '), 'Se lleva el premio al dibujo más claro: el que más gente acertó y más rápido.');
+    }
+    if (ph === 'dibReveal') {
+      if (D.isDrawer || D.mine === undefined) {
+        if (!D.isDrawer) return wait('Era «' + esc(D.word) + '»', '');
+        return D.pen ? wait('Nadie lo ha adivinado', 'Pierdes ' + (-D.pen) + ' puntos. Era «' + esc(D.word) + '».')
+          : wait('¡Lo han adivinado!', (D.nOk === 1 ? 'Un concursante' : D.nOk + ' concursantes') + ' han acertado. No pierdes puntos.');
+      }
+      const ok = D.mine > 0;
+      return '<section class="block center result ' + (ok ? 'yes' : 'no') + '"><div class="mark">' + (ok ? '✓' : '✗') + '</div><h2>' +
+        (ok ? '¡Correcto! +' + D.mine : D.mine ? 'Fallaste: ' + D.mine : 'Sin respuesta') + '</h2><p>Era <b>' + LETTERS[D.correct] + '</b>: ' + esc(D.word) + '</p></section>';
+    }
+    if (D.isDrawer) {
+      if (ph === 'dibPrep') return '<section class="block center hum-card"><div class="kicker">Tu palabra secreta</div><h2 class="huge">' + esc(D.word) + '</h2>' +
+        '<p>Que no la vea nadie. En cuanto la tele diga «¡a dibujar!», dibújala aquí con el dedo.</p><p class="muted">Ni letras ni números. Si nadie la adivina, pierdes 100 puntos.</p></section>';
+      const C = QLS.DIB.colors, last = C.length - 1;
+      return '<section class="dib-ph"><div class="dib-top"><span>Dibuja: <b>' + esc(D.word) + '</b></span>' + tbar + '</div>' +
+        '<canvas id="dcv" class="dib-cv' + (S.paused ? ' off' : '') + '"></canvas>' +
+        '<div class="dib-tools"><div class="dib-cols">' + C.map((c, i) => '<button class="dib-col' + (i === dibTool.c ? ' on' : '') + (i === last ? ' eraser' : '') + '" data-dibc="' + i + '" style="--dc:' + c + '" aria-label="' + (i === last ? 'Goma' : 'Color') + '">' + (i === last ? '🧽' : '') + '</button>').join('') + '</div>' +
+        '<div class="dib-row">' + QLS.DIB.widths.map((w, i) => '<button class="dib-w' + (i === dibTool.w ? ' on' : '') + '" data-dibw="' + i + '" aria-label="Grosor"><i style="width:' + Math.round(6 + i * 9) + 'px;height:' + Math.round(6 + i * 9) + 'px"></i></button>').join('') +
+        '<button class="dib-act" data-dibundo="1">↶ Deshacer</button><button class="dib-act" data-dibclear="1">🗑️ Borrar</button></div></div></section>';
+    }
+    if (ph === 'dibPrep') return wait('Atento', dn + ' va a dibujar algo. Mira la tele y adivina qué es.');
+    const done = D.answer != null;
+    return '<section class="pad" style="--lc:#ffd23f"><div class="pad-head"><span class="lvl">¿Qué dibuja ' + dn + '?</span>' + tbar + '</div>' +
+      '<div class="pad-grid n' + D.n + '">' + Array.from({ length: D.n }, (_, i) =>
+        '<button class="pad-btn' + (done && D.answer === i ? ' on' : '') + (done && D.answer !== i ? ' off' : '') + '" data-dib="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
+      '</div><p class="sent">' + (done ? 'Respuesta enviada' : 'Mira el dibujo y las opciones en la tele. Fallar resta 50.') + '</p></section>';
   }
 
   // ---------- Piezas ----------
@@ -662,6 +764,9 @@
       else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
       else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: se queda quieta</p></section>'; }
       else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
+    } else if (ph.startsWith('dib') && S.dib) {
+      body = dibScreen(ph);
+      bare = ph === 'dibPlay';
     } else if (ph.startsWith('risa') && S.risa) {
       const Rr = S.risa, jn = esc(Rr.joker ? Rr.joker.name : ''), vn = esc(Rr.victim ? Rr.victim.name : '');
       if (ph === 'risaResult') {
@@ -699,6 +804,7 @@
     if (S.paused) body += '<div class="pausebox">Partida en pausa</div>';
     const html = '<main class="ph-wrap' + (bare ? ' bare' : '') + '">' + statusBanner() + (bare ? '' : head()) + body + hostBar() + '</main>';
     if (html !== lastHtml) { lastHtml = html; app.innerHTML = html; }
+    dibMount();
     paintBar();
   }
 
@@ -738,6 +844,11 @@
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.nomic) send({ t: 'karaReady', ok: false });
     else if (d.vmic) { micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); send({ t: 'micReady', ok }); } render(); }); }
+    else if (d.dib != null) { send({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
+    else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
+    else if (d.dibundo) dibUndo();
+    else if (d.dibclear) dibClear();
     else if (d.hum != null) { send({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
   });
 

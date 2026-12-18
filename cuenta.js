@@ -83,12 +83,27 @@
     };
   }
   function codeView(email) {
-    main.innerHTML = '<div class="card center"><div class="big-ico">📬</div><h2>Mira tu correo</h2><p class="muted">Te hemos enviado un código a <b>' + esc(email) + '</b>. Si no lo ves, mira en «Spam» o «Promociones».</p>' +
+    main.innerHTML = '<div class="card center"><div class="big-ico">📬</div><h2>Mira tu correo</h2><p class="muted">Te hemos enviado un código a <b>' + esc(email) + '</b>.</p>' +
       '<form id="f2"><div class="f"><input id="cd" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="······"></div>' +
-      '<div id="m2"></div><button class="btn full">Entrar</button></form><p class="small"><button class="link" id="back">Cambiar de email</button> · <button class="link" id="again">Enviar otro código</button></p></div>';
+      '<div id="m2"></div><button class="btn full">Entrar</button></form>' +
+      '<div class="msg info" style="text-align:left;margin-top:16px">📭 <b>¿No te llega?</b> Puede tardar un par de minutos. Mira en <b>Spam</b>, <b>Correo no deseado</b> o <b>Promociones</b>, y busca un correo de <b>hola@tvshow.es</b>.</div>' +
+      '<p class="small"><button class="btn ghost sm" id="again" disabled>Reenviar código</button></p><p class="small"><button class="link" id="back">Cambiar de email</button></p></div>';
     $('#cd').focus();
-    $('#back').onclick = function () { loginView(email); };
-    $('#again').onclick = async function () { var r = await sendCode(email); msg($('#m2'), r.error ? errText(r.error) : 'Código enviado de nuevo.', r.error ? 'err' : 'info'); };
+    $('#back').onclick = function () { clearInterval(tick); loginView(email); };
+    var left = 60, tick;
+    function countdown() {
+      var b = $('#again'); if (!b) return clearInterval(tick);
+      left--; b.disabled = left > 0; b.textContent = left > 0 ? 'Reenviar código (' + left + ' s)' : 'Reenviar código';
+      if (left <= 0) clearInterval(tick);
+    }
+    tick = setInterval(countdown, 1000); countdown();
+    $('#again').onclick = async function () {
+      var b = this; busy(b, true);
+      var r = await sendCode(email);
+      busy(b, false);
+      msg($('#m2'), r.error ? errText(r.error) : 'Te hemos enviado un código nuevo. Usa el último que te llegue.', r.error ? 'err' : 'info');
+      left = 61; clearInterval(tick); tick = setInterval(countdown, 1000); countdown();
+    };
     $('#f2').onsubmit = async function (e) {
       e.preventDefault();
       var b = this.querySelector('button'); busy(b, true); msg($('#m2'), '');

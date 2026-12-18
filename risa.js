@@ -9,6 +9,7 @@ window.QLSRisa = (function () {
   let take = null, send = null, phase = '', paused = false, deadline = 0;
   let face = false, smile = 0, faceSince = 0, base = [], thr = 0.5, over = 0, laughed = null;
   let lastLvl = 0, lastPic = 0, lastReady = 0, lastLaugh = 0;
+  let caller = null, call = null; // vídeo en directo hacia la tele (si la red lo permite)
 
   // ---------- Capa de la cámara ----------
   const box = document.createElement('div');
@@ -42,13 +43,23 @@ window.QLSRisa = (function () {
     video.srcObject = stream;
     video.classList.toggle('mirror', facing === 'user');
     try { await video.play(); } catch (e) {}
+    if (take != null) dial();
   }
-  function camOff() { if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+  function camOff() { hang(); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+  // Vídeo fluido en la tele: la cámara va por WebRTC como una videollamada sin sonido. Las fotos
+  // pequeñas siguen llegando como respaldo (y para la foto del momento de la risa).
+  function dial() {
+    hang();
+    if (!caller || !stream) return;
+    call = caller(stream);
+    if (call) call.on('close', () => { call = null; });
+  }
+  function hang() { if (call) { try { call.close(); } catch (e) {} } call = null; }
 
   // Arranca cámara + detector (tras el toque en «Activar cámara»). Devuelve true si todo va.
-  async function begin(t, sender, selfie) {
-    take = t; send = sender; facing = selfie ? 'user' : 'environment';
-    base = []; laughed = null; over = 0; faceSince = 0;
+  async function begin(t, sender, selfie, videoCall) {
+    take = t; send = sender; caller = videoCall || null; facing = selfie ? 'user' : 'environment';
+    base = []; laughed = null; over = 0; faceSince = 0; params();
     try {
       await Promise.all([camOn(), load()]);
     } catch (e) { stop(); return false; }
@@ -62,11 +73,30 @@ window.QLSRisa = (function () {
   }
   const active = () => take != null && !box.hidden;
 
+  // Sensibilidad. Una sonrisa leve con la boca cerrada ya da 0,3-0,5 en mouthSmile; una carcajada, 0,8-1.
+  // risometro.html (página de pruebas) puede guardar otros valores en este móvil (localStorage qls-risa).
+  const DEF = {
+    rise: 0.14,   // cuánto debe subir sobre su «cara seria» para contar como risa
+    min: 0.24, max: 0.5, // límites del umbral
+    hold: 100,    // ms seguidos por encima del umbral
+    cheek: 0.3, eyes: 0.1, jaw: 0.2, // cuánto suman mejillas, ojos y boca abierta
+  };
+  let P = DEF;
+  function params() {
+    try { P = Object.assign({}, DEF, JSON.parse(localStorage.getItem('qls-risa') || '{}')); } catch (e) { P = DEF; }
+    return P;
+  }
   function score(cats) {
     const g = (n) => { const c = cats.find((x) => x.categoryName === n); return c ? c.score : 0; };
-    // Sonrisa (comisuras arriba); la boca abierta solo suma si además hay sonrisa (carcajada).
-    const s = (g('mouthSmileLeft') + g('mouthSmileRight')) / 2;
-    return Math.min(1, s + (s > 0.25 ? g('jawOpen') * 0.25 : 0));
+    const l = g('mouthSmileLeft'), r = g('mouthSmileRight');
+    // Media de las dos comisuras, pero una sonrisa torcida (solo un lado) también vale.
+    const s = Math.max((l + r) / 2, Math.max(l, r) * 0.8);
+    // Mejillas y ojos que se achinan (risa de verdad) y boca que se abre al reír suman un poco,
+    // en proporción a la sonrisa que ya haya: así hablar, bostezar o entornar los ojos solos no cuentan.
+    const cheek = (g('cheekSquintLeft') + g('cheekSquintRight')) / 2;
+    const eyes = (g('eyeSquintLeft') + g('eyeSquintRight')) / 2;
+    const extra = Math.min(1, s / 0.2) * (cheek * P.cheek + eyes * P.eyes + g('jawOpen') * P.jaw);
+    return Math.min(1, s + extra);
   }
   function loop(now) {
     raf = requestAnimationFrame(loop);
@@ -76,7 +106,9 @@ window.QLSRisa = (function () {
     try { r = lm.detectForVideo(video, now); } catch (e) { return; }
     const cats = r && r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
     face = !!cats;
-    smile = cats ? score(cats) : 0;
+    const raw = cats ? score(cats) : 0;
+    // Suavizado ligero: quita el temblor de un fotograma sin retrasar la detección.
+    smile = face ? smile * 0.4 + raw * 0.6 : 0;
     if (face && !faceSince) faceSince = Date.now(); if (!face) faceSince = 0;
     tick();
   }
@@ -100,19 +132,21 @@ window.QLSRisa = (function () {
     if (phase === 'risaCount' && face) base.push(smile);
     if (phase === 'risaPlay') {
       if (!thr || base.length) {
-        const b = base.length ? base.slice().sort((a, c) => a - c)[Math.floor(base.length / 2)] : 0.1;
-        thr = Math.max(0.45, Math.min(0.75, b + 0.3)); base = [];
+        const b = base.length ? base.slice().sort((a, c) => a - c)[Math.floor(base.length / 2)] : 0.08;
+        thr = Math.max(P.min, Math.min(P.max, b + P.rise)); base = [];
       }
       if (laughed == null) {
-        over = face && smile >= thr ? (over || now) : 0;
-        if (over && now - over >= 350) laughed = snap() || '';
+        // Histéresis: el contador no se reinicia por un fotograma que baje un pelo del umbral.
+        if (face && smile >= thr) over = over || now;
+        else if (!face || smile < thr * 0.85) over = 0;
+        if (over && now - over >= P.hold) laughed = snap() || '';
       }
       if (laughed != null && now - lastLaugh > 500) { lastLaugh = now; send({ t: 'risaLaugh', take, pic: laughed || undefined }); }
     }
     if ((phase === 'risaPlay' || phase === 'risaCount') && now - lastLvl > 200) {
       lastLvl = now;
       const m = { t: 'risaLvl', take, v: Math.min(1, smile / (thr || 0.5) * 0.6), face };
-      if (now - lastPic > 400) { lastPic = now; const p = snap(); if (p && p.length < 58000) m.pic = p; }
+      if (now - lastPic > (call && call.open ? 1000 : 400)) { lastPic = now; const p = snap(); if (p && p.length < 58000) m.pic = p; }
       send(m);
     }
     $('rcLvl').style.width = Math.round(Math.min(1, smile / (thr || 0.5) * 0.6) * 100) + '%';
@@ -133,5 +167,5 @@ window.QLSRisa = (function () {
       : S.phase === 'risaCount' ? v + ': ¡cara seria!' : 'Que no salga de la imagen. Si sonríe, ¡ganas!';
   }
 
-  return { load, begin, stop, update, active, get take() { return take; } };
+  return { DEF, score, params, load, begin, stop, update, active, get take() { return take; } };
 })();
